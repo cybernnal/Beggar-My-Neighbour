@@ -1,0 +1,242 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "bench_kernel.hpp"
+#include "bench_report.hpp"
+#include "bench_stages.hpp"
+#include "bench_types.hpp"
+#include "hunter_config.hpp"
+#include "hunter_io.hpp"
+#include "nvml_dyn.hpp"
+#include "sys_probe.hpp"
+
+namespace bmn::hunter {
+
+inline uint32_t choose_hunter_threads(const bench::CpuTopology& topo, const HunterConfig& cfg,
+                                      std::vector<uint32_t>& out_pins) {
+    if (cfg.threads > 0u) {
+        const auto& src = (cfg.use_smt || cfg.threads > topo.phys_p_ids.size()) ? topo.all_p_ids : topo.phys_p_ids;
+        const uint32_t n = std::max(1u, std::min(cfg.threads, std::max(1u, topo.all_p_count)));
+        out_pins.assign(src.begin(), src.begin() + std::min<size_t>(n, src.size()));
+        return n;
+    }
+    if (topo.is_hybrid) {
+        out_pins = topo.phys_p_ids;
+        return std::max(1u, topo.phys_p_count);
+    }
+    if (cfg.use_smt && topo.all_p_count > topo.phys_p_count + 2u) {
+        const uint32_t n = topo.all_p_count - 2u; // Leave >=2 threads free for CUDA + OS
+        out_pins.assign(topo.all_p_ids.begin(), topo.all_p_ids.begin() + std::min<size_t>(n, topo.all_p_ids.size()));
+        return n;
+    }
+    out_pins = topo.phys_p_ids;
+    return std::max(1u, topo.phys_p_count);
+}
+
+inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo& gpu,
+                           const bench::NvmlDyn& nvml, bench::BenchGpuCtx& ctx,
+                           const HunterConfig& cfg, double max_sec_override) {
+    StayAwakeGuard stay_awake;
+    bench::NvmlAccumulator acc{};
+    uint32_t soft_throttles = 0u, last_temp_c = 0u;
+    double last_power_w = 0.0;
+    std::string stop_reason;
+    if (!check_hunter_guards(nvml, acc, sys.is_desktop, true, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) {
+        std::fprintf(stderr, "[SAFETY STOP] %s\n", stop_reason.c_str());
+        return 2;
+    }
+
+    HunterCheckpoint ck{};
+    const bool had_ckpt = load_hunter_ckpt("hunter_ckpt.txt", ck);
+    ck.worker_id = sanitize_worker_id(cfg.worker_id);
+    std::vector<uint64_t> masks, rngs;
+    std::vector<uint32_t> vals;
+    std::string err;
+    const bool resumed = had_ckpt && ck.session_salt != 0ULL &&
+                         load_gpu_state_bin("hunter_state.bin", ctx.persistent_threads, ck.session_salt, masks, vals, rngs);
+    if (resumed) {
+        ++ck.run_index;
+        std::printf("[Resume] Loaded hunter_state.bin (worker=%s, run=%llu, prev_raw=%.2fB, best=%u/%u)\n",
+                    ck.worker_id.c_str(), static_cast<unsigned long long>(ck.run_index),
+                    static_cast<double>(ck.total_raw_evals) / 1.0e9, ck.best_tricks, ck.best_turns);
+    } else {
+        ck.session_salt       = generate_session_salt();
+        ck.run_index          = had_ckpt ? (ck.run_index + 1ULL) : 1ULL;
+        ck.persistent_threads = ctx.persistent_threads;
+        fill_disjoint_gpu_seeds(ctx.persistent_threads, ck.worker_id, ck.session_salt, ck.run_index, masks, vals, rngs);
+        std::printf("[Start] Fresh disjoint session (worker=%s, salt=%016llx, run=%llu)\n",
+                    ck.worker_id.c_str(), static_cast<unsigned long long>(ck.session_salt),
+                    static_cast<unsigned long long>(ck.run_index));
+    }
+    if (!bench::bench_gpu_upload_seeds(ctx, masks.data(), vals.data(), rngs.data(), err)) {
+        std::fprintf(stderr, "[ERROR] %s\n", err.c_str());
+        return 1;
+    }
+
+    std::vector<uint32_t> pins;
+    const uint32_t n_workers = choose_hunter_threads(sys.topo, cfg, pins);
+    uint32_t cur_t_cut = cfg.t_cut;
+    const double budget_sec = (max_sec_override > 0.0) ? max_sec_override : (cfg.max_hours * 3600.0);
+    const auto lim = compute_hunter_limits(nvml.info(), sys.is_desktop, cfg);
+    std::printf("[Hunt] GPU=%s | %uT (%s) | T_cut=%u | soft=%uC hard=%uC%s | budget=%s | Ctrl+C to stop & save\n",
+                gpu.selected.name.c_str(), n_workers, cfg.use_smt ? "SMT" : "phys", cur_t_cut,
+                lim.soft_c, lim.hard_c, cfg.quiet_mode ? " [QUIET]" : "",
+                (budget_sec > 0.0) ? (std::to_string(static_cast<uint64_t>(budget_sec)) + "s").c_str() : "unlimited");
+    std::fflush(stdout);
+
+    std::mutex q_mtx, io_mtx;
+    std::condition_variable q_cv;
+    std::deque<bench::BenchHit> queue;
+    bool prod_done = false;
+    std::atomic<uint64_t> a_deals{0ULL}, a_nodes{0ULL}, a_mism{0ULL}, a_raw_now{ck.total_raw_evals};
+    std::atomic<uint32_t> a_best_t{ck.best_tricks}, a_temp_now{last_temp_c};
+    std::atomic<uint32_t> a_pwr_mw{static_cast<uint32_t>(last_power_w * 1000.0)};
+    const auto t_start = bench::BenchClock::now();
+    const uint64_t base_raw = ck.total_raw_evals, base_eff = ck.total_eff_evals;
+    const double base_wall = ck.total_wall_sec;
+
+    std::vector<std::thread> workers;
+    for (uint32_t t = 0u; t < n_workers; ++t) {
+        workers.emplace_back([&, t]() {
+            if (t < pins.size()) bench::pin_bench_thread(pins[t]);
+            SpineWorkspace ws;
+            ws.reserve_default();
+            std::array<bench::BenchHit, 32> batch{};
+            while (true) {
+                size_t cnt = 0u;
+                {
+                    std::unique_lock<std::mutex> lk(q_mtx);
+                    q_cv.wait(lk, [&]() { return !queue.empty() || prod_done; });
+                    while (cnt < batch.size() && !queue.empty()) { batch[cnt++] = queue.front(); queue.pop_front(); }
+                    if (cnt == 0u && prod_done) break;
+                }
+                uint64_t ld = 0ULL, ln = 0ULL, lm = 0ULL;
+                for (size_t i = 0u; i < cnt; ++i) {
+                    const auto st = bench::unpack_26(batch[i].mask, batch[i].vals);
+                    uint32_t in_t = batch[i].tricks;
+                    if ((batch[i].flags & bench::kBenchHitFlagSlow) != 0u) {
+                        const auto gr = simulate_game_64(st, bench::kBenchFastCutoff, T_max);
+                        if (gr.status != GameStatus::FINITE) continue;
+                        in_t = gr.tricks;
+                    }
+                    const auto hr = harvest_spine_s8(st, in_t, ws);
+                    ++ld; ln += hr.nodes_expanded;
+                    if (!hr.valid_finite || hr.invariant_mismatches != 0u) { lm += std::max(1u, hr.invariant_mismatches); continue; }
+                    const uint32_t bt = hr.best_tricks_res.tricks, bu = hr.best_turns_res.turns;
+                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) || bu > kWorldRecTurns) {
+                        const GameState64& cand = (bu > kWorldRecTurns && bt <= kWorldRecTricks) ? hr.best_turns_state : hr.best_tricks_state;
+                        VerifiedDeal vd{};
+                        if (!verify_elite_deal(cand, vd)) { ++lm; continue; }
+                        std::lock_guard<std::mutex> ilk(io_mtx);
+                        const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
+                        const bool is_best = (vd.tricks > ck.best_tricks) || (vd.tricks == ck.best_tricks && vd.turns > ck.best_turns);
+                        if (is_best) {
+                            ck.best_tricks = vd.tricks; ck.best_turns = vd.turns; ck.best_p1 = vd.p1; ck.best_p2 = vd.p2;
+                            a_best_t.store(vd.tricks, std::memory_order_relaxed);
+                            std::printf("[NEW BEST] %u tricks / %u turns (EXACT) | P1=%s P2=%s\n",
+                                        vd.tricks, vd.turns, vd.p1.c_str(), vd.p2.c_str());
+                            std::fflush(stdout);
+                        }
+                        if (vd.tricks >= kMinPeakLogTricks || is_best || vd.turns > kWorldRecTurns) {
+                            append_hunter_peak("hunter_peaks.txt", ck.worker_id, ck.session_salt, vd, w_now,
+                                               a_raw_now.load(std::memory_order_relaxed),
+                                               a_temp_now.load(std::memory_order_relaxed),
+                                               a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
+                        }
+                        if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
+                            write_world_record_alert("WORLD_RECORD_CANDIDATE.txt", ck.worker_id, ck.session_salt,
+                                                     vd, w_now, a_raw_now.load(std::memory_order_relaxed));
+                        }
+                    }
+                }
+                a_deals += ld; a_nodes += ln; a_mism += lm;
+            }
+        });
+    }
+
+    uint64_t target_evals = bench::kBenchInitSliceEvals, sess_raw = 0ULL, sess_dropped = 0ULL;
+    double sess_eff = 0.0;
+    auto last_log = t_start, last_ckpt = t_start;
+    bool gpu_err = false;
+    auto save_all = [&](const std::string& reason) {
+        const double elapsed = std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
+        const double raw_mps = (elapsed > 0.0) ? ((sess_raw / 1.0e6) / elapsed) : 0.0;
+        const double eff_day = (elapsed > 0.0) ? ((sess_eff / elapsed) * 86400.0) : 0.0;
+        if (!gpu_err && bench::bench_gpu_readback_seeds(ctx, masks.data(), vals.data(), rngs.data(), err)) {
+            save_gpu_state_bin("hunter_state.bin", ck.session_salt, ck.run_index, masks, vals, rngs);
+        } else if (gpu_err) {
+            ck.session_salt = 0ULL; // Force fresh disjoint salt on next start (zero replay after CUDA error)
+        }
+        std::lock_guard<std::mutex> ilk(io_mtx);
+        ck.total_raw_evals = base_raw + sess_raw;
+        ck.total_eff_evals = base_eff + static_cast<uint64_t>(sess_eff);
+        ck.total_wall_sec  = base_wall + elapsed;
+        save_hunter_ckpt("hunter_ckpt.txt", ck);
+        write_hunter_summary("hunter_summary.txt", ck, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
+                             n_workers, raw_mps, eff_day, a_deals.load(), sess_dropped, a_mism.load(), reason);
+    };
+
+    bench::BenchSliceResult sl{};
+    while (true) {
+        const auto now = bench::BenchClock::now();
+        const double elapsed = std::chrono::duration<double>(now - t_start).count();
+        if (budget_sec > 0.0 && elapsed >= budget_sec) { stop_reason = "Time budget reached"; break; }
+        if (!check_hunter_guards(nvml, acc, sys.is_desktop, false, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) break;
+        a_temp_now.store(last_temp_c, std::memory_order_relaxed);
+        a_pwr_mw.store(static_cast<uint32_t>(last_power_w * 1000.0), std::memory_order_relaxed);
+        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason)) {
+            gpu_err = true; break;
+        }
+        sess_raw += sl.evals_done;
+        a_raw_now.store(base_raw + sess_raw, std::memory_order_relaxed);
+        sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - cur_t_cut));
+        uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
+        size_t q_depth = 0u;
+        {
+            std::lock_guard<std::mutex> lk(q_mtx);
+            for (uint32_t i = 0u; i < sl.copied_slow; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.slow[i]); else ++slice_drop; }
+            for (uint32_t i = 0u; i < sl.copied_hits; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.hits[i]); else ++slice_drop; }
+            q_depth = queue.size();
+        }
+        q_cv.notify_all();
+        if (slice_drop > 0ULL) { sess_dropped += slice_drop; cur_t_cut = std::min(340u, cur_t_cut + 2u); }
+        target_evals = bench::next_safe_slice(target_evals, sl.elapsed_ms);
+
+        if (std::chrono::duration<double>(now - last_log).count() >= 30.0) {
+            last_log = now;
+            const double raw_mps = (elapsed > 0.0) ? ((sess_raw / 1.0e6) / elapsed) : 0.0;
+            const double eff_day = (elapsed > 0.0) ? ((sess_eff / elapsed) * 86400.0) : 0.0;
+            std::printf("[%5.0fs] %.1fM/s (%.2fe15/d) | T%u q=%zu | s8=%llu | best=%u | %uC %.0fW | drop=%llu mism=%llu\n",
+                        elapsed, raw_mps, eff_day / 1.0e15, cur_t_cut, q_depth,
+                        static_cast<unsigned long long>(a_deals.load()), a_best_t.load(),
+                        last_temp_c, last_power_w, static_cast<unsigned long long>(sess_dropped),
+                        static_cast<unsigned long long>(a_mism.load()));
+            std::fflush(stdout);
+        }
+        if (std::chrono::duration<double>(now - last_ckpt).count() >= 300.0) { last_ckpt = now; save_all("Running"); }
+    }
+
+    { std::lock_guard<std::mutex> lk(q_mtx); prod_done = true; }
+    q_cv.notify_all();
+    for (auto& th : workers) th.join();
+    save_all(stop_reason);
+    std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, hunter_summary.txt (best=%u/%u, cum_raw=%.2fB)\n",
+                stop_reason.c_str(), ck.best_tricks, ck.best_turns, static_cast<double>(ck.total_raw_evals) / 1.0e9);
+    std::fflush(stdout);
+    return gpu_err ? 1 : 0;
+}
+
+} // namespace bmn::hunter

@@ -1,0 +1,53 @@
+# Build directories and compiled binaries
+build/
+dist/
+out/
+CMakeFiles/
+CMakeCache.txt
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.cubin
+*.ptx
+*.fatbin
+*.log
+
+# Runtime data, benchmarks, hunter outputs, checkpoints, catalogs, archives
+catalogs/
+checkpoints/
+logs/
+fleet_reports/
+bench results/
+bmn_bench_report*.txt
+hunter_config.txt
+hunter_ckpt.txt
+hunter_state.bin
+hunter_peaks.txt
+hunter_summary.txt
+WORLD_RECORD_CANDIDATE*.txt
+*_report.txt
+*_peaks.txt
+*_ckpt.txt
+*.zst
+*.tmp
+*.zip
+*.bin
+
+# Private handover / scratch files
+bmn_laptop_handover.zip
+bmn_laptop_handover/
+scratch/
+
+# IDE / OS junk
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
