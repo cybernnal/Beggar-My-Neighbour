@@ -96,38 +96,38 @@ exit /b %EC%
 [System.IO.File]::WriteAllText((Join-Path $StageDir "start_quiet.bat"), $quietBat, [System.Text.Encoding]::ASCII)
 
 $readmeContent = @'
-Beggar-My-Neighbour (BMN) World-Record Hunter - Friend Kit
-==========================================================
-
-Hey! Thanks for lending your PC to hunt a new Beggar-My-Neighbour world record
+Hey! Thanks for helping hunt a new Beggar-My-Neighbour world record
 (current record: 1,164 tricks / 8,344 cards).
 
-SUPER EASY 1-CLICK START:
-  1. Extract ALL files from this zip into any normal folder.
-  2. Double-click "start_hunter.bat" (or "start_quiet.bat" for quieter fans).
-  3. On the very first run it does a quick ~25s calibration for your exact PC,
-     then starts hunting automatically.
-  4. Press Ctrl+C (or close the window) whenever you want your PC back --
-     it saves a checkpoint and resumes right where it left off next time!
+Quick how-to:
+1. Unzip the whole folder somewhere (don't run it from inside the zip).
+2. Double-click "start_hunter.bat" (or "start_quiet.bat" for quieter fans).
+   (If Windows SmartScreen pops up, click "More info" -> "Run anyway".)
+   If not pre-tuned for your PC yet, it runs a 25s calibration once first,
+   then starts hunting automatically.
+3. Press Ctrl+C or just close the window whenever you want your PC back -
+   it saves a checkpoint and picks up right where it left off next time.
 
-SAFETY & PRIVACY (100% ZERO-RISK):
-  - Never overclocks, never changes fan curves or power limits (read-only NVML).
-  - Auto-throttles if GPU gets warm and stops cleanly if it ever hits thermal
-    limits or if a laptop is unplugged from AC power.
-  - Zero installer, zero registry edits, zero personal info (no username,
-    computer name, paths, or serial numbers in any output file).
-  - Keeps Windows awake while hunting (your monitor can still sleep normally).
+What to send me when you stop (even if no new record!):
+- "hunter_summary.txt" (your total hours, games checked, temps, best find)
+- "hunter_peaks.txt"   (every verified 750+ trick deal you found)
+- "bmn_bench_report.txt" (once after your very first run, if it exists)
+- "WORLD_RECORD_CANDIDATE.txt" (ONLY if it appears - 1,000+ or new record!)
 
-WHAT TO SEND BACK WHEN YOU'RE DONE:
-  - "hunter_summary.txt" (quick copy-paste stats for Discord)
-  - "hunter_peaks.txt" (your top 750+ trick discoveries)
-  - "WORLD_RECORD_CANDIDATE.txt" (if your PC hits 1,000+ or breaks the record!)
+Keep these in your folder (no need to send - used to resume next time):
+- hunter_ckpt.txt, hunter_state.bin, hunter_config.txt
 
-OPTIONAL CLI FLAGS (pass to start_hunter.bat):
-  --hours N        Run for N hours then exit cleanly (default: unlimited)
-  --quiet          Bedroom mode (72C soft / 78C hard + 150ms cooldown)
+Quick reassurance:
+- Zero install, no admin rights, no registry edits, no personal info in any
+  output file (open them in Notepad to check before sending).
+- 100% safe & read-only to your GPU (~13 MB VRAM, lighter than a game):
+  never touches clocks/voltages/fans, stops automatically if warm or if a
+  laptop gets unplugged. Keeps Windows awake while hunting (monitor still sleeps).
+
+Optional flags (if running from terminal):
+  --hours N        Stop cleanly after N hours
+  --quiet          Quiet/bedroom mode (72C soft / 78C hard)
   --recalibrate    Re-run the 25s hardware calibration
-  --worker-id W02  Tag your PC's worker ID for the fleet leaderboard
 '@
 [System.IO.File]::WriteAllText((Join-Path $StageDir "README_FRIEND.txt"), $readmeContent, [System.Text.Encoding]::ASCII)
 

@@ -73,22 +73,35 @@ powershell -ExecutionPolicy Bypass -File scripts\build_win.ps1 -Config Release -
 powershell -ExecutionPolicy Bypass -File scripts\build_win.ps1 -Config Release -Target bmn_final_verify
 ```
 
-### Packaging Zero-Install Portable Kits
-```powershell
-# Universal 1-click hunter kit (auto-calibrates once on first run)
-powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1
+### Packaging Tailored Per-PC Zero-Install Kits & Offline Fleet Workflow
+Each participating PC gets its own custom-stamped zip (`W01`, `W02`, `W03`, ...) after an initial ~60s benchmark so `t_cut`, CPU thread count (leaving 2 logical threads free for CUDA host sync on non-hybrid CPUs), and thermal limits are tailored to that exact machine while keeping the binary universal:
 
-# Pre-tuned kit for a benchmarked PC (example: W01)
+```powershell
+# 1. Build the standalone ~60s friend hardware benchmark kit
+powershell -ExecutionPolicy Bypass -File scripts\package_bench.ps1
+
+# 2. Stamp a tailored custom zip for each benchmarked PC (example: W01)
 powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1 `
     -WorkerId W01 -TCut 260 -Threads 10 -UseSmt 1 -Calibrated 1 `
     -OutZip dist\bmn_hunter_W01.zip
 
-# Standalone ~60s friend hardware benchmark kit
-powershell -ExecutionPolicy Bypass -File scripts\package_bench.ps1
+# (Or build a self-calibrating universal kit that auto-calibrates once on first run)
+powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1
+```
 
-# Aggregate & independently verify offline fleet reports locally
+**What each contributor sends back after a session (even with no new record):**
+- **`hunter_summary.txt`** — Total hours run, raw & effective games checked, avg temp/power, and top deal (Discord-ready summary).
+- **`hunter_peaks.txt`** — Every verified `>= 750`-trick deal found (`P1`, `P2`, tricks/turns, `verify=EXACT`).
+- **`bmn_bench_report.txt`** — Once after the very first run (if self-calibrated).
+- **`WORLD_RECORD_CANDIDATE.txt`** — Only created if a deal hits `>= 1,000` tricks or breaks `1,164` tricks / `8,344` turns.
+- *(Contributors keep `hunter_ckpt.txt`, `hunter_state.bin`, and `hunter_config.txt` locally so future runs resume seamlessly without repeating deals.)*
+
+**Aggregating & independently re-verifying fleet results locally:**
+Drop each contributor’s `hunter_summary.txt` and `hunter_peaks.txt` into `dist\fleet_reports\<WorkerID>\` and run:
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\merge_fleet.ps1 -RootDir dist\fleet_reports
 ```
+This deduplicates updated snapshots per `worker_id`, totals combined raw/effective games & Nessler-equivalents, and independently re-verifies the Top 20 deals via `bmn_final_verify.exe`.
 
 ---
 
