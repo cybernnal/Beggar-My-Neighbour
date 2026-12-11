@@ -4,6 +4,7 @@ param(
     [string]$Target = "",
     [ValidateSet("40", "48")]
     [string]$Step2MaxRReg = "40",
+    [switch]$Research,
     [switch]$Clean
 )
 
@@ -37,17 +38,19 @@ foreach ($line in $envDump) {
 }
 $env:PATH = "$CudaBin;$env:PATH"
 
+$researchFlag = if ($Research) { "ON" } else { "OFF" }
 $cmakeArgs = @(
     "-S", $RepoRoot,
     "-B", $BuildDir,
     "-G", "Ninja",
     "-DCMAKE_BUILD_TYPE=$Config",
     "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded",
+    "-DBMN_BUILD_RESEARCH=$researchFlag",
     "-DBMN_STEP2_MAXRREG=$Step2MaxRReg",
     "-DCMAKE_CUDA_COMPILER=$CudaBin\nvcc.exe"
 )
 
-Write-Host "[BMN] Configuring ($Config, Step2MaxRReg=$Step2MaxRReg)..."
+Write-Host "[BMN] Configuring ($Config, Research=$researchFlag, Step2MaxRReg=$Step2MaxRReg)..."
 & cmake @cmakeArgs
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($LASTEXITCODE)" }
 
