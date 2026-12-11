@@ -94,6 +94,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1
 - **`hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests) found (`P1`, `P2`, tricks/turns, `verify=EXACT`).
 - **`bmn_bench_report.txt`** — Once after the very first run (if self-calibrated).
 - **`WORLD_RECORD_CANDIDATE.txt`** — Only created if a deal hits `>= 1,000` tricks or breaks `1,164` tricks / `8,344` turns.
+- **`INFINITE_CYCLE_FOUND.txt`** — Only created if a deal hits a verified non-terminating infinite cycle (or `T_max` anomaly).
 - *(Contributors keep `hunter_ckpt.txt`, `hunter_state.bin`, and `hunter_config.txt` locally so future runs resume seamlessly without repeating deals.)*
 
 **Aggregating & independently re-verifying fleet results locally:**

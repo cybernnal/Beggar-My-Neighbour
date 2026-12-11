@@ -173,6 +173,57 @@ inline bool write_world_record_alert(const char* path, const std::string& worker
     return ofs.good();
 }
 
+inline bool write_infinite_cycle_alert(const char* filename, const std::string& worker_id,
+                                       uint64_t salt, const GameState64& raw_st,
+                                       const GameResult& gr, double wall_s, uint64_t raw_evals,
+                                       uint32_t temp_c, double power_w) {
+    const GameState64 st = canonicalize_starter_p1(raw_st);
+    std::string p1 = "INVALID", p2 = "INVALID";
+    bool valid_deck = false, exact = false;
+    if (st.len[0] == kHandSize && st.len[1] == kHandSize) {
+        std::vector<Card> c1(kHandSize), c2(kHandSize);
+        decode_pile_64(Pile64{st.mask[0], st.vals[0], st.len[0], st.valBits[0]}, c1.data());
+        decode_pile_64(Pile64{st.mask[1], st.vals[1], st.len[1], st.valBits[1]}, c2.data());
+        p1 = cards_to_string(c1);
+        p2 = cards_to_string(c2);
+        valid_deck = validate_standard_deal(c1, c2, true);
+        if (valid_deck) {
+            const GameResult rref = simulate_game_ref(c1, c2, 0u, T_max, T_fast);
+            exact = (rref.status == gr.status) &&
+                    (gr.status != GameStatus::INFINITE_CYCLE || rref.cycle_period == gr.cycle_period);
+        }
+    }
+    const bool is_cyc    = (gr.status == GameStatus::INFINITE_CYCLE);
+    const char* status_s = is_cyc ? "INFINITE_CYCLE" : "TRUNCATED_TMAX";
+    const char* banner   = is_cyc ? "[!!! INFINITE CYCLE FOUND !!!]" : "[!!! TRUNCATED_TMAX ANOMALY !!!]";
+    const char* match_s  = exact ? "EXACT" : "MISMATCH";
+
+    std::printf("\n======================================================================\n"
+                "  %s\n  status=%s period=%u tricks=%u turns=%u engine_match=%s\n"
+                "  P1=%s\n  P2=%s\n  Saved to %s\n"
+                "======================================================================\n\n",
+                banner, status_s, gr.cycle_period, gr.tricks, gr.turns, match_s,
+                p1.c_str(), p2.c_str(), filename);
+    std::fflush(stdout);
+
+    std::ofstream ofs(filename, std::ios::app);
+    if (!ofs) return false;
+    char buf[768];
+    std::snprintf(buf, sizeof(buf),
+                  "======================================================================\n%s\n"
+                  "status=%s period=%u tricks=%u turns=%u worker=%s salt=%016llx "
+                  "wall_s=%.1f raw=%llu temp_c=%u power_w=%.1f valid_deck=%d engine_match=%s\n"
+                  "P1=%s\nP2=%s\n"
+                  "======================================================================\n",
+                  banner, status_s, gr.cycle_period, gr.tricks, gr.turns,
+                  sanitize_worker_id(worker_id).c_str(), static_cast<unsigned long long>(salt),
+                  wall_s, static_cast<unsigned long long>(raw_evals), temp_c, power_w,
+                  valid_deck ? 1 : 0, match_s, p1.c_str(), p2.c_str());
+    ofs << buf;
+    ofs.flush();
+    return ofs.good();
+}
+
 // Strictly zero-PII machine-parseable + Discord-ready summary (written atomically to hunter_summary.txt).
 inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                                  const bench::SysInfo& sys, const bench::BenchGpuInfo& gpu,
@@ -180,7 +231,7 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                                  const HunterConfig& cfg, uint32_t active_t_cut, uint32_t active_threads,
                                  double sess_raw_mps, double sess_eff_per_day,
                                  uint64_t sess_s8_deals, uint64_t sess_dropped, uint64_t sess_mism,
-                                 const std::string& stop_reason) {
+                                 uint64_t sess_cycles, const std::string& stop_reason) {
     const double total_hours = ck.total_wall_sec / 3600.0;
     const double nessler_pct = 100.0 * (static_cast<double>(ck.total_eff_evals) / bench::kNesslerEffGames);
     const char*  gpu_name    = gpu.available ? gpu.selected.name.c_str()
@@ -196,7 +247,7 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                         "cpu_brand=%s\nform_factor=%s\nquiet_mode=%d\nt_cut=%u\nthreads=%u\n"
                         "total_wall_sec=%.2f\ntotal_hours=%.4f\ntotal_raw_evals=%llu\ntotal_eff_evals=%llu\n"
                         "nessler_eq_pct=%.4f\nsess_raw_mps=%.2f\nsess_eff_per_day=%.3e\nsess_s8_deals=%llu\n"
-                        "sess_dropped=%llu\nsess_mismatches=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
+                        "sess_dropped=%llu\nsess_mismatches=%llu\nsess_cycles=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
                         "avg_power_w=%.1f\nthrottle_reasons=%s\nbest=%u/%u\nbest_tricks=%u\nbest_turns=%u\n"
                         "best_p1=%s\nbest_p2=%s\nstop_reason=%s\n\n",
                    sanitize_worker_id(ck.worker_id).c_str(), static_cast<unsigned long long>(ck.run_index),
@@ -205,7 +256,8 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                    ck.total_wall_sec, total_hours, static_cast<unsigned long long>(ck.total_raw_evals),
                    static_cast<unsigned long long>(ck.total_eff_evals), nessler_pct, sess_raw_mps, sess_eff_per_day,
                    static_cast<unsigned long long>(sess_s8_deals), static_cast<unsigned long long>(sess_dropped),
-                   static_cast<unsigned long long>(sess_mism), acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
+                   static_cast<unsigned long long>(sess_mism), static_cast<unsigned long long>(sess_cycles),
+                   acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
                    bench::format_throttle_reasons(acc.throttle_or).c_str(), ck.best_tricks, ck.best_turns,
                    ck.best_tricks, ck.best_turns,
                    best_p1, best_p2, stop_reason.empty() ? "Running" : stop_reason.c_str());

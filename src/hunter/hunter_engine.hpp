@@ -107,7 +107,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     std::condition_variable q_cv;
     std::deque<bench::BenchHit> queue;
     bool prod_done = false;
-    std::atomic<uint64_t> a_deals{0ULL}, a_nodes{0ULL}, a_mism{0ULL}, a_raw_now{ck.total_raw_evals};
+    std::atomic<uint64_t> a_deals{0ULL}, a_nodes{0ULL}, a_mism{0ULL}, a_cycles{0ULL}, a_raw_now{ck.total_raw_evals};
     std::atomic<uint32_t> a_best_t{ck.best_tricks}, a_best_turns{ck.best_turns}, a_temp_now{last_temp_c};
     std::atomic<uint32_t> a_pwr_mw{static_cast<uint32_t>(last_power_w * 1000.0)}, active_batches{0u};
     uint32_t best_turns_seen = ck.best_turns;
@@ -166,6 +166,15 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     uint32_t in_t = batch[i].tricks;
                     if ((batch[i].flags & bench::kBenchHitFlagSlow) != 0u) {
                         const auto gr = simulate_game_64(st, bench::kBenchFastCutoff, T_max);
+                        if (gr.status == GameStatus::INFINITE_CYCLE || gr.status == GameStatus::TRUNCATED_TMAX) {
+                            a_cycles.fetch_add(1ULL, std::memory_order_relaxed);
+                            std::lock_guard<std::mutex> ilk(io_mtx);
+                            const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
+                            write_infinite_cycle_alert("INFINITE_CYCLE_FOUND.txt", ck.worker_id, ck.session_salt, st, gr, w_now,
+                                                       a_raw_now.load(std::memory_order_relaxed), a_temp_now.load(std::memory_order_relaxed),
+                                                       a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
+                            continue;
+                        }
                         if (gr.status != GameStatus::FINITE) continue;
                         in_t = gr.tricks;
                     }
@@ -209,7 +218,8 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         ck.total_wall_sec  = base_wall + elapsed;
         save_hunter_ckpt("hunter_ckpt.txt", ck);
         write_hunter_summary("hunter_summary.txt", ck, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
-                             n_workers, raw_mps, eff_day, a_deals.load(), sess_dropped, a_mism.load(), reason);
+                             n_workers, raw_mps, eff_day, a_deals.load(), sess_dropped, a_mism.load(),
+                             a_cycles.load(), reason);
     };
 
     bench::BenchSliceResult sl{};

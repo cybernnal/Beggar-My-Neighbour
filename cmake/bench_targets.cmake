@@ -108,3 +108,32 @@ if(TARGET bmn_bench_kernel AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/hunter/hu
         CUDA::cudart_static
     )
 endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hunter_cycle.cpp")
+    add_executable(test_hunter_cycle
+        tests/test_hunter_cycle.cpp
+        src/core/ref_sim.cpp
+    )
+    target_include_directories(test_hunter_cycle PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/bench
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/hunter
+    )
+    target_compile_definitions(test_hunter_cycle PRIVATE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _CRT_SECURE_NO_WARNINGS
+    )
+    set_target_properties(test_hunter_cycle PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    )
+    if(MSVC)
+        target_compile_options(test_hunter_cycle PRIVATE
+            $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:/O2 /W4 /EHsc>
+            $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Debug>>:/Od /Z7 /W4 /EHsc>
+        )
+    endif()
+endif()
