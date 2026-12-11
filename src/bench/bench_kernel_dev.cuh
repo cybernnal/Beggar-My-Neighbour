@@ -2,7 +2,6 @@
 
 #include <cuda_runtime.h>
 #include <cstdint>
-
 #include "bench_kernel.hpp"
 
 // Turing (sm_75) supports max 1,024 threads/SM (4 blocks x 256); Ampere+ supports 1,536+ (6 x 256).
@@ -15,24 +14,21 @@
 namespace bmn::bench::detail {
 
 inline constexpr uint32_t kWarpsPerBlk = kBenchBlockThreads / 32u;
-inline constexpr uint32_t kNeedState   = 0x40000000u;
 inline constexpr uint32_t kDoneState   = 0x80000000u;
+inline constexpr uint32_t kNeedState   = 0x40000000u;
+inline constexpr uint32_t kSlowFlag    = 0x20000000u;
+inline constexpr uint32_t kInitState   = kNeedState | kSlowFlag;
+inline constexpr uint32_t kTricksMask  = 0x1FFFFFFFu;
+inline constexpr uint32_t kP1ActiveBit = 0x80000000u;
+inline constexpr uint32_t kTurnsMask   = 0x7FFFFFFFu;
 
 struct BenchSliceCfg {
-    uint64_t*           d_gen_mask;
-    uint64_t*           d_gen_rng;
-    uint32_t*           d_gen_vals;
-    unsigned long long* d_cursor;
-    unsigned long long* d_evals_done;
-    BenchHit*           d_hits;
-    uint32_t*           d_hit_count;
-    BenchHit*           d_slow;
-    uint32_t*           d_slow_count;
-    uint64_t            target_evals;
-    uint32_t            t_cut;
-    uint32_t            fast_cutoff;
-    uint32_t            hit_cap;
-    uint32_t            slow_cap;
+    uint64_t *d_gen_mask, *d_gen_rng;
+    uint32_t *d_gen_vals, *d_hit_count, *d_slow_count;
+    unsigned long long *d_cursor, *d_evals_done, *d_stats; // d_stats[36]: fin,tr,tu,p1,hist[32]
+    BenchHit *d_hits, *d_slow;
+    uint64_t target_evals;
+    uint32_t t_cut, fast_cutoff, hit_cap, slow_cap;
 };
 
 __device__ __forceinline__ uint32_t ctz64_raw(uint64_t x) {
@@ -87,11 +83,9 @@ __device__ inline void step_markov_deal(uint64_t& mask, uint32_t& vals, uint64_t
     const uint64_t loM = mask & ((1ULL << s) - 1ULL);
     mask = (mask >> s) | (loM << (52u - s));
     vals = __funnelshift_r(vals, vals, static_cast<uint32_t>(__popcll(loM)) * 2u);
-
     const uint32_t sa = ((hrot >> 16u) & 15u) * 2u, sb = ((hrot >> 20u) & 15u) * 2u;
     const uint32_t diff = ((vals >> sa) ^ (vals >> sb)) & 3u;
     vals ^= (diff << sa) | (diff << sb);
-
     #pragma unroll 1
     for (uint32_t k = 0u; k < 2u; ++k) {
         const uint32_t pk = static_cast<uint32_t>(next_rng64(rng) >> 32u);
@@ -99,6 +93,7 @@ __device__ inline void step_markov_deal(uint64_t& mask, uint32_t& vals, uint64_t
     }
 }
 
+// Bit 31 of `turns` tracks active_is_p1 (and p1_won at all 3 exit paths); low 31 bits = turns.
 __device__ __forceinline__ bool step_trick_stage1(
     uint64_t& mA, uint32_t& vA, uint32_t& lA, uint32_t& vbA,
     uint64_t& mO, uint32_t& vO, uint32_t& lO, uint32_t& vbO, uint32_t& turns) {
@@ -111,15 +106,14 @@ __device__ __forceinline__ bool step_trick_stage1(
 
     uint32_t lenC = 2u * m + is_gt;
     turns += lenC;
-    if (is_gt != 0u) swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO);
-    if (lA == 0u) return false;
+    if (is_gt != 0u) { swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO); turns ^= kP1ActiveBit; }
+    if (lA == 0u) { turns ^= kP1ActiveBit; return false; }
 
     const uint32_t v0 = vA & 3u;
     mA >>= 1u; lA -= 1u; vA >>= 2u; vbA -= 2u;
     uint64_t maskC = 1ULL << lenC;
-    lenC += 1u;
+    lenC += 1u; turns += 1u;
     uint32_t valsC = v0, valBitsC = 2u, p = v0 + 1u;
-    turns += 1u;
 
     while (true) {
         const uint32_t z = ctz64_raw(mO);
@@ -129,7 +123,7 @@ __device__ __forceinline__ bool step_trick_stage1(
             maskC |= (1ULL << (lenC + z));
             lenC += step; valsC |= (dv << valBitsC); valBitsC += 2u; turns += step;
             p = dv + 1u;
-            swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO);
+            swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO); turns ^= kP1ActiveBit;
         } else {
             if (lO < p) { turns += lO; return false; }
             mO >>= p; lO -= p; lenC += p; turns += p;
@@ -144,13 +138,10 @@ __device__ __forceinline__ void unpack_26_fast(
     uint64_t mask, uint32_t vals,
     uint64_t& mA, uint32_t& vA, uint32_t& lA, uint32_t& vbA,
     uint64_t& mO, uint32_t& vO, uint32_t& lO, uint32_t& vbO) {
-    mA = mask & ((1ULL << 26u) - 1ULL);
-    mO = mask >> 26u;
-    vbA = static_cast<uint32_t>(__popcll(mA)) * 2u;
-    vbO = 32u - vbA;
+    mA = mask & ((1ULL << 26u) - 1ULL); mO = mask >> 26u;
+    vbA = static_cast<uint32_t>(__popcll(mA)) * 2u; vbO = 32u - vbA;
     const uint64_t v64 = vals;
-    vA = static_cast<uint32_t>(v64 & ((1ULL << vbA) - 1ULL));
-    vO = static_cast<uint32_t>(v64 >> vbA);
+    vA = static_cast<uint32_t>(v64 & ((1ULL << vbA) - 1ULL)); vO = static_cast<uint32_t>(v64 >> vbA);
     lA = 26u; lO = 26u;
 }
 
@@ -167,20 +158,42 @@ __device__ __forceinline__ void emit_bench_hit(
 
 __global__ void __launch_bounds__(kBenchBlockThreads, BMN_BENCH_MIN_BLKS)
 bench_stream_kernel(BenchSliceCfg cfg) {
-    __shared__ uint32_t s_rMLo[kWarpsPerBlk][64], s_rMHi[kWarpsPerBlk][64];
-    __shared__ uint32_t s_rV[kWarpsPerBlk][64];
+    __shared__ uint32_t s_rMLo[kWarpsPerBlk][64], s_rMHi[kWarpsPerBlk][64], s_rV[kWarpsPerBlk][64];
     __shared__ uint32_t s_oMLo[kBenchBlockThreads], s_oMHi[kBenchBlockThreads], s_oV[kBenchBlockThreads];
+    __shared__ uint32_t s_w_stats[4][kWarpsPerBlk], s_hist[kBenchHistBins];
 
     const uint32_t tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5u;
     const uint32_t gid = blockIdx.x * kBenchBlockThreads + tid;
+    if (tid < 32u) { s_hist[tid] = 0u; s_w_stats[tid >> 3u][tid & 7u] = 0u; }
+    __syncthreads();
 
     uint64_t mA = 0ULL, mO = 0ULL;
     uint32_t vA = 0u, vO = 0u, lA = 0u, lO = 0u, vbA = 0u, vbO = 0u;
-    uint32_t tricks = kNeedState, turns = 0u, rstate = 0u, warp_evals = 0u;
+    uint32_t tricks = kInitState, turns = 0u, rstate = 0u, warp_evals = 0u;
 
     while (true) {
-        const uint32_t need = __ballot_sync(0xFFFFFFFFu, tricks == kNeedState);
+        const uint32_t need = __ballot_sync(0xFFFFFFFFu, (tricks & kNeedState) != 0u);
         if (need != 0u) {
+            const bool is_fin = ((tricks & (kNeedState | kSlowFlag)) == kNeedState);
+            const uint32_t fin_mask = __ballot_sync(0xFFFFFFFFu, is_fin);
+            if (fin_mask != 0u) {
+                const uint32_t w_fin = static_cast<uint32_t>(__popc(fin_mask));
+                const uint32_t w_p1  = static_cast<uint32_t>(
+                    __popc(__ballot_sync(0xFFFFFFFFu, is_fin && ((turns >> 31u) != 0u))));
+                uint32_t s_tr = is_fin ? (tricks & kTricksMask) : 0u;
+                uint32_t s_tu = is_fin ? (turns & kTurnsMask)   : 0u;
+                if (is_fin) atomicAdd(&s_hist[s_tr >= 310u ? 31u : (s_tr / 10u)], 1u);
+                #pragma unroll
+                for (int off = 16; off > 0; off >>= 1) {
+                    s_tr += __shfl_down_sync(0xFFFFFFFFu, s_tr, off);
+                    s_tu += __shfl_down_sync(0xFFFFFFFFu, s_tu, off);
+                }
+                if (lane == 0u) {
+                    s_w_stats[0][warp] += w_fin; s_w_stats[1][warp] += s_tr;
+                    s_w_stats[2][warp] += s_tu;  s_w_stats[3][warp] += w_p1;
+                }
+            }
+
             const uint32_t k = static_cast<uint32_t>(__popc(need));
             uint32_t rhead = rstate & 63u, rrem = (rstate >> 8u) & 63u, sgen = (rstate >> 16u) & 1u;
             if (rrem < k && sgen == 0u) {
@@ -197,12 +210,10 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                     s_rMHi[warp][wpos] = static_cast<uint32_t>(gm >> 32u);
                     s_rV[warp][wpos]   = gv;
                     rrem += 32u;
-                } else {
-                    sgen = 1u;
-                }
+                } else { sgen = 1u; }
                 __syncwarp();
             }
-            if (tricks == kNeedState) {
+            if ((tricks & kNeedState) != 0u) {
                 const uint32_t rank = static_cast<uint32_t>(__popc(need & ((1u << lane) - 1u)));
                 if (rank < rrem) {
                     const uint32_t rpos = (rhead + rank) & 63u;
@@ -210,10 +221,8 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                     s_oMLo[tid] = mLo; s_oMHi[tid] = mHi; s_oV[tid] = gv;
                     unpack_26_fast(static_cast<uint64_t>(mLo) | (static_cast<uint64_t>(mHi) << 32u),
                                    gv, mA, vA, lA, vbA, mO, vO, lO, vbO);
-                    tricks = 0u; turns = 0u;
-                } else {
-                    tricks = kDoneState;
-                }
+                    tricks = 0u; turns = kP1ActiveBit;
+                } else { tricks = kDoneState; }
             }
             const uint32_t take = (k < rrem) ? k : rrem;
             rhead = (rhead + take) & 63u; rrem -= take;
@@ -227,28 +236,41 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                 if (!step_trick_stage1(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) {
                     if (tricks >= cfg.t_cut) {
                         emit_bench_hit(cfg.d_hits, cfg.d_hit_count, cfg.hit_cap,
-                                       s_oMLo[tid], s_oMHi[tid], s_oV[tid], tricks, turns, 0u);
+                                       s_oMLo[tid], s_oMHi[tid], s_oV[tid], tricks, turns & kTurnsMask, 0u);
                     }
-                    tricks = kNeedState; break;
+                    tricks |= kNeedState; break;
                 }
                 ++tricks;
                 if (lO == 0u) {
                     if (tricks >= cfg.t_cut) {
                         emit_bench_hit(cfg.d_hits, cfg.d_hit_count, cfg.hit_cap,
-                                       s_oMLo[tid], s_oMHi[tid], s_oV[tid], tricks, turns, 0u);
+                                       s_oMLo[tid], s_oMHi[tid], s_oV[tid], tricks, turns & kTurnsMask, 0u);
                     }
-                    tricks = kNeedState; break;
+                    tricks |= kNeedState; break;
                 }
                 if (tricks >= cfg.fast_cutoff) {
-                    emit_bench_hit(cfg.d_slow, cfg.d_slow_count, cfg.slow_cap,
-                                   s_oMLo[tid], s_oMHi[tid], s_oV[tid], tricks, turns, kBenchHitFlagSlow);
-                    tricks = kNeedState; break;
+                    emit_bench_hit(cfg.d_slow, cfg.d_slow_count, cfg.slow_cap, s_oMLo[tid], s_oMHi[tid],
+                                   s_oV[tid], tricks, turns & kTurnsMask, kBenchHitFlagSlow);
+                    tricks = kInitState; break;
                 }
             }
         }
     }
     if (lane == 0u && warp_evals > 0u) {
         atomicAdd(cfg.d_evals_done, static_cast<unsigned long long>(warp_evals));
+    }
+    __syncthreads();
+    if (cfg.d_stats != nullptr) {
+        if (tid < 4u) {
+            uint64_t bsum = 0ULL;
+            #pragma unroll
+            for (uint32_t w = 0u; w < kWarpsPerBlk; ++w) bsum += s_w_stats[tid][w];
+            if (bsum > 0ULL) atomicAdd(&cfg.d_stats[tid], static_cast<unsigned long long>(bsum));
+        }
+        if (tid < kBenchHistBins) {
+            const uint32_t h = s_hist[tid];
+            if (h > 0u) atomicAdd(&cfg.d_stats[4u + tid], static_cast<unsigned long long>(h));
+        }
     }
 }
 
@@ -260,14 +282,14 @@ bench_verify_kernel(const BenchVerifyCase* __restrict__ d_in,
     uint64_t mA = 0ULL, mO = 0ULL;
     uint32_t vA = 0u, vO = 0u, lA = 0u, lO = 0u, vbA = 0u, vbO = 0u;
     unpack_26_fast(d_in[idx].mask, d_in[idx].vals, mA, vA, lA, vbA, mO, vO, lO, vbO);
-    uint32_t tricks = 0u, turns = 0u, slow_flag = 0u;
+    uint32_t tricks = 0u, turns = kP1ActiveBit, slow_flag = 0u;
     while (tricks < fast_cutoff) {
         if (!step_trick_stage1(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) break;
         ++tricks;
         if (lO == 0u) break;
         if (tricks >= fast_cutoff) { slow_flag = 1u; break; }
     }
-    d_out[idx] = BenchVerifyOut{tricks, turns, slow_flag, 0u};
+    d_out[idx] = BenchVerifyOut{tricks, turns & kTurnsMask, slow_flag, 0u};
 }
 
 } // namespace bmn::bench::detail

@@ -110,6 +110,7 @@ Quick how-to:
 
 What to send me when you stop (even if no new record!):
 - "hunter_summary.txt" (your total hours, games checked, temps, best find)
+- "hunter_stats.txt"   (optional: full game-length & win-rate stats for fleet pool)
 - "hunter_peaks.txt"   (every verified 900+ trick deal & session best you found)
 - "bmn_bench_report.txt" (once after your very first run, if it exists)
 - "WORLD_RECORD_CANDIDATE.txt" (ONLY if it appears - 1,000+ or new record!)

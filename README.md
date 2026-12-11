@@ -33,16 +33,16 @@ When the GPU finds a finite deal with `T >= T_cut` (e.g. `260` tricks), an async
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; independently verified `EXACT` via `bitboard64` + `ref_sim` + Brent)*
+*(Zero Nessler seeding; `W00` at `6.23T` raw GPU evals / `186.6T` effective games; independently verified `EXACT` via `bitboard64` + `ref_sim` + Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
-| **925** | **6,531** | P1 | `-------AJA-Q----J--J-Q---K` | `---AQ-K-K-----J----Q-K---A` |
+| **953** | **6,799** | P2 | `-AQ-AJ--K----J----K------J` | `Q-A--A---K----------JQK-Q-` |
+| **925** | 6,531 | P1 | `-------AJA-Q----J--J-Q---K` | `---AQ-K-K-----J----Q-K---A` |
+| **906** | 6,509 | P1 | `JQ--Q-------K----A--J--J--` | `--A----A------KJQKA---Q--K` |
 | **904** | 6,467 | P2 | `----J-J-----JK---Q-A---K-K` | `-A--QA--Q------KJ-Q------A` |
-| **890** | 6,324 | — | *(live `W00` verified peak)* | |
 | **887** | 6,400 | P1 | `-A---J-AJQ--K---A---------` | `-J--J---Q--AKK---Q------KQ` |
 | **883** | 6,419 | P2 | `---AKA-Q-----A--QJ--------` | `--Q-QJ-J--K--J------K---KA` |
-| **882** | 6,260 | P1 | `--Q--Q-----J-QAJK--AA-K--J` | `K--K--------------J---Q-A-` |
 
 ---
 
@@ -91,6 +91,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1
 
 **What each contributor sends back after a session (even with no new record):**
 - **`hunter_summary.txt`** — Total hours run, raw & effective games checked, avg temp/power, and top deal (Discord-ready summary).
+- **`hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 32-bin length histogram, and `S_8` tail/milestone counts) for fleet-wide pooling.
 - **`hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests) found (`P1`, `P2`, tricks/turns, `verify=EXACT`).
 - **`bmn_bench_report.txt`** — Once after the very first run (if self-calibrated).
 - **`WORLD_RECORD_CANDIDATE.txt`** — Only created if a deal hits `>= 1,000` tricks or breaks `1,164` tricks / `8,344` turns.

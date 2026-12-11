@@ -16,11 +16,12 @@ $RootFull   = Resolve-RepoPath $RootDir
 $VerifyFull = Resolve-RepoPath $VerifyExe
 
 if (-not (Test-Path $RootFull)) {
-    Write-Host "[FLEET] Directory not found: $RootFull (create it and drop friends' hunter_summary.txt / hunter_peaks.txt inside)."
+    Write-Host "[FLEET] Directory not found: $RootFull (create it and drop friends' hunter_summary.txt / hunter_stats.txt / hunter_peaks.txt inside)."
     exit 0
 }
 
 $summaries = Get-ChildItem -Path $RootFull -Recurse -Filter "hunter_summary.txt" -File -ErrorAction SilentlyContinue
+$statFiles = Get-ChildItem -Path $RootFull -Recurse -Filter "hunter_stats.txt" -File -ErrorAction SilentlyContinue
 $peakFiles = Get-ChildItem -Path $RootFull -Recurse -Filter "hunter_peaks.txt" -File -ErrorAction SilentlyContinue
 
 $workerMap = @{}
@@ -32,22 +33,52 @@ foreach ($sf in $summaries) {
     $eff = if ($txt -match '(?:eff_evals|total_eff)=([0-9.eE+-]+)') { [double]$Matches[1] } else { 0.0 }
     $gpu = if ($txt -match 'gpu=([^\r\n|]+)') { $Matches[1].Trim() } else { "unknown" }
     $best = if ($txt -match 'best=([0-9]+/[0-9]+)') { $Matches[1] } else { "-" }
-
     if (-not $workerMap.ContainsKey($wid) -or $raw -gt $workerMap[$wid].Raw) {
-        $workerMap[$wid] = [pscustomobject]@{
-            Worker = $wid; GPU = $gpu; Hours = $hrs; Raw = $raw; Eff = $eff; Best = $best
-        }
+        $workerMap[$wid] = [pscustomobject]@{ Worker=$wid; GPU=$gpu; Hours=$hrs; Raw=$raw; Eff=$eff; Best=$best }
     }
 }
 
 $workers = @($workerMap.Values)
-$totalHours = 0.0
-$totalRaw   = 0.0
-$totalEff   = 0.0
-foreach ($w in $workers) {
-    $totalHours += $w.Hours
-    $totalRaw   += $w.Raw
-    $totalEff   += $w.Eff
+$totalHours = 0.0; $totalRaw = 0.0; $totalEff = 0.0
+foreach ($w in $workers) { $totalHours += $w.Hours; $totalRaw += $w.Raw; $totalEff += $w.Eff }
+
+# Load & deduplicate hunter_stats.txt per worker_id (keeping max gpu_finite_games).
+$statsMap = @{}
+foreach ($stf in $statFiles) {
+    $kv = @{}
+    foreach ($ln in (Get-Content -Path $stf.FullName)) {
+        if ($ln -match '^\s*([A-Za-z0-9_]+)\s*=\s*([^\s#]+)') { $kv[$Matches[1]] = $Matches[2] }
+    }
+    $wid = if ($kv.ContainsKey("worker_id")) { $kv["worker_id"] } else { $stf.Directory.Name }
+    $fg = if ($kv.ContainsKey("gpu_finite_games")) { [double]$kv["gpu_finite_games"] } else { 0.0 }
+    if (-not $statsMap.ContainsKey($wid) -or $fg -gt $statsMap[$wid].fg) {
+        $statsMap[$wid] = @{ fg = $fg; kv = $kv }
+    }
+}
+
+function Get-KvNum($kv, [string]$k) { if ($kv.ContainsKey($k)) { return [double]$kv[$k] } return 0.0 }
+
+$pFin = 0.0; $pSlow = 0.0; $pTr = 0.0; $pTn = 0.0; $pP1 = 0.0
+$pHist = New-Object double[] 32
+$sDeals = 0.0; $sSumDt = 0.0; $sMaxDt = 0.0; $sDt100 = 0.0; $sTailP1 = 0.0
+$milestones = @(300, 400, 500, 600, 700, 800, 900, 1000)
+$sGe = @{}
+foreach ($m in $milestones) { $sGe[$m] = 0.0 }
+
+foreach ($entry in $statsMap.Values) {
+    $kv = $entry.kv
+    $pFin  += Get-KvNum $kv "gpu_finite_games"
+    $pSlow += Get-KvNum $kv "gpu_slow_deals"
+    $pTr   += Get-KvNum $kv "gpu_sum_tricks"
+    $pTn   += Get-KvNum $kv "gpu_sum_turns"
+    $pP1   += Get-KvNum $kv "gpu_p1_wins"
+    for ($b = 0; $b -lt 32; ++$b) { $pHist[$b] += Get-KvNum $kv ("gpu_hist_$b") }
+    $sDeals  += Get-KvNum $kv "s8_deals"
+    $sSumDt  += Get-KvNum $kv "s8_sum_dt"
+    $sMaxDt   = [math]::Max($sMaxDt, (Get-KvNum $kv "s8_max_dt"))
+    $sDt100  += Get-KvNum $kv "s8_dt_ge_100"
+    $sTailP1 += Get-KvNum $kv "s8_tail_p1_wins"
+    foreach ($m in $milestones) { $sGe[$m] += Get-KvNum $kv ("s8_ge_$m") }
 }
 
 $dealMap = @{}
@@ -71,32 +102,24 @@ foreach ($pf in $peakFiles) {
         if ($p1 -and $p2) {
             $key = "$p1|$p2"
             if (-not $dealMap.ContainsKey($key) -or $tr -gt $dealMap[$key].Tricks) {
-                $dealMap[$key] = [pscustomobject]@{
-                    Tricks = $tr; Turns = $tn; Worker = $wid; P1 = $p1; P2 = $p2; Verified = "N/A"
-                }
+                $dealMap[$key] = [pscustomobject]@{ Tricks=$tr; Turns=$tn; Worker=$wid; P1=$p1; P2=$p2; Verified="N/A" }
             }
         }
     }
 }
 
 $topDeals = @($dealMap.Values | Sort-Object -Property @{Expression="Tricks";Descending=$true}, @{Expression="Turns";Descending=$true} | Select-Object -First $TopN)
-
 if ((Test-Path $VerifyFull) -and $topDeals.Count -gt 0) {
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
+    $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     try {
         foreach ($d in $topDeals) {
             $vOut = & $VerifyFull --p1 $d.P1 --p2 $d.P2 2>&1 | ForEach-Object { $_.ToString() }
             $vTxt = $vOut -join " "
             if ($LASTEXITCODE -eq 0 -and $vTxt -match 'engine_match=EXACT' -and $vTxt -match "tricks=$($d.Tricks)\b" -and $vTxt -match "turns=$($d.Turns)\b") {
                 $d.Verified = "EXACT"
-            } else {
-                $d.Verified = "MISMATCH"
-            }
+            } else { $d.Verified = "MISMATCH" }
         }
-    } finally {
-        $ErrorActionPreference = $prevEap
-    }
+    } finally { $ErrorActionPreference = $prevEap }
 }
 
 $nesslerPct = if ($totalEff -gt 0.0) { ($totalEff / 3.5e15) * 100.0 } else { 0.0 }
@@ -107,6 +130,37 @@ Write-Host "====================================================================
 if ($workers.Count -gt 0) {
     $workers | Sort-Object -Property Eff -Descending | Format-Table -AutoSize Worker, @{L="Hours";E={"{0:F2}" -f $_.Hours}}, @{L="Raw";E={"{0:E2}" -f $_.Raw}}, @{L="Eff";E={"{0:E2}" -f $_.Eff}}, Best, GPU
 }
+
+if ($pFin -gt 0.0) {
+    $meanTr = $pTr / $pFin; $meanTn = $pTn / $pFin
+    $tnPerTr = if ($pTr -gt 0.0) { $pTn / $pTr } else { 0.0 }
+    $p1Pct = ($pP1 / $pFin) * 100.0
+    # Empirical log-linear OLS lambda_gpu over survival S(10k) for k=20..30 (S >= 10)
+    $sx = 0.0; $sy = 0.0; $sxx = 0.0; $sxy = 0.0; $nPts = 0
+    for ($k = 20; $k -le 30; ++$k) {
+        $surv = 0.0; for ($b = $k; $b -lt 32; ++$b) { $surv += $pHist[$b] }
+        if ($surv -ge 10.0) {
+            $x = 10.0 * $k; $y = [math]::Log($surv)
+            $sx += $x; $sy += $y; $sxx += $x * $x; $sxy += $x * $y; ++$nPts
+        }
+    }
+    $lamStr = "N/A"
+    if ($nPts -ge 2) {
+        $den = ($nPts * $sxx) - ($sx * $sx)
+        if ([math]::Abs($den) -gt 1e-12) {
+            $lam = -((($nPts * $sxy) - ($sx * $sy)) / $den)
+            $lamStr = ("{0:F5}" -f $lam)
+        }
+    }
+    Write-Host ("--- FLEET OPEN-SCIENCE STATS ({0} worker stat files, {1:E3} finite games, {2:N0} slow>=2048) ---" -f $statsMap.Count, $pFin, $pSlow)
+    Write-Host ("  Full-Deck GPU : mean_tricks={0:F4} | mean_turns={1:F4} | turns/trick={2:F4} | P1_win={3:F4}% | lambda_gpu={4}" -f $meanTr, $meanTn, $tnPerTr, $p1Pct, $lamStr)
+    if ($sDeals -gt 0.0) {
+        $meanDt = $sSumDt / $sDeals; $tailP1Pct = ($sTailP1 / $sDeals) * 100.0
+        Write-Host ("  S_8 Tail Spine: s8_deals={0:N0} | mean_dt=+{1:F2} | max_dt=+{2:N0} | dt>=100={3:N0} | tail_P1_win={4:F3}%" -f $sDeals, $meanDt, $sMaxDt, $sDt100, $tailP1Pct)
+        Write-Host ("  Milestones    : 500+={0:N0} | 600+={1:N0} | 700+={2:N0} | 800+={3:N0} | 900+={4:N0} | 1000+={5:N0}" -f $sGe[500], $sGe[600], $sGe[700], $sGe[800], $sGe[900], $sGe[1000])
+    }
+}
+
 Write-Host ("--- TOP {0} UNIQUE VERIFIED DEALS (of {1} total) ---" -f $topDeals.Count, $dealMap.Count)
 $rank = 1
 foreach ($d in $topDeals) {

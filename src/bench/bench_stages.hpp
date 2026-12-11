@@ -156,6 +156,7 @@ inline GpuSoakResult run_stage2_raw(BenchGpuCtx& ctx, const NvmlDyn& nvml,
         }
         r.evals_done += sl.evals_done;
         ++r.slices;
+        accumulate_slice_stats(r.stats, sl.stats);
         r.max_slice_ms = std::max(r.max_slice_ms, sl.elapsed_ms);
         target_evals = next_safe_slice(target_evals, sl.elapsed_ms);
     }

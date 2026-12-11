@@ -148,6 +148,13 @@ inline std::string format_bench_report(const BenchReportData& d) {
         appendf(out, "  Throughput  : %.2f M raw games/s (%llu evals, %u slices, %.2fs, maxSlice=%.1f ms)\n",
                 d.gpu_soak.raw_mps, static_cast<unsigned long long>(d.gpu_soak.evals_done),
                 d.gpu_soak.slices, d.gpu_soak.wall_sec, d.gpu_soak.max_slice_ms);
+        if (d.gpu_soak.stats.finite_games > 0ULL) {
+            const auto& gs = d.gpu_soak.stats;
+            const double fg = static_cast<double>(gs.finite_games);
+            appendf(out, "  Game Stats  : mean_tricks=%.3f | mean_turns=%.2f | p1_win=%.3f%% (n=%llu finite)\n",
+                    gs.sum_tricks / fg, gs.sum_turns / fg, (100.0 * gs.p1_wins) / fg,
+                    static_cast<unsigned long long>(gs.finite_games));
+        }
         append_nvml_line(out, d.gpu_soak.nvml, d.gpu_soak.soft_throttles, d.gpu_soak.hard_abort, d.gpu_soak.note);
     } else {
         appendf(out, "  Result      : SKIPPED (%s)\n", d.gpu_soak.note.c_str());

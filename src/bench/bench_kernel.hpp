@@ -13,6 +13,8 @@ inline constexpr uint32_t kBenchFastCutoff     = 2048u;
 inline constexpr uint32_t kBenchHitFlagSlow    = 1u;
 inline constexpr uint32_t kBenchDefaultHitCap  = 524288u; // 12 MiB staging (safe through RTX 5090)
 inline constexpr uint32_t kBenchDefaultSlowCap = 4096u;   // 96 KiB Stage-2 (>= 2048) staging
+inline constexpr uint32_t kBenchHistBins       = 32u;     // 0-9, 10-19, ..., 300-309, 310+
+inline constexpr uint32_t kBenchStatsCount     = 4u + kBenchHistBins; // 36 x uint64_t (288 B)
 inline constexpr uint64_t kBenchInitSliceEvals = 12000000ULL;
 inline constexpr int      kBenchMinCudaDriver  = 13000;   // R580+ (CUDA 13.x minor version compat)
 
@@ -73,6 +75,16 @@ struct BenchVerifyOut {
     uint32_t pad;
 };
 
+struct BenchSliceStats {
+    uint64_t finite_games           = 0ULL;
+    uint64_t sum_tricks             = 0ULL;
+    uint64_t sum_turns              = 0ULL;
+    uint64_t p1_wins                = 0ULL;
+    uint64_t hist[kBenchHistBins]   = {};
+};
+static_assert(sizeof(BenchSliceStats) == kBenchStatsCount * sizeof(uint64_t),
+              "BenchSliceStats must match 36-word device stats buffer");
+
 struct BenchSliceResult {
     uint64_t        evals_done  = 0ULL;
     uint32_t        raw_hits    = 0u;
@@ -82,6 +94,7 @@ struct BenchSliceResult {
     float           elapsed_ms  = 0.0f;
     const BenchHit* hits        = nullptr; // Pinned host view valid until next slice/destroy
     const BenchHit* slow        = nullptr;
+    BenchSliceStats stats{};
 };
 
 struct BenchGpuImpl;

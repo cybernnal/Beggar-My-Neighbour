@@ -15,6 +15,7 @@
 #include "bmn/prev_operator.hpp"
 #include "bmn/ref_sim.hpp"
 #include "hunter_config.hpp"
+#include "hunter_stats.hpp"
 #include "nvml_dyn.hpp"
 #include "sys_probe.hpp"
 
@@ -225,7 +226,7 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
 }
 
 // Strictly zero-PII machine-parseable + Discord-ready summary (written atomically to hunter_summary.txt).
-inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
+inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, const HunterStats& stats,
                                  const bench::SysInfo& sys, const bench::BenchGpuInfo& gpu,
                                  const bench::NvmlStaticInfo& nvml_info, const bench::NvmlAccumulator& acc,
                                  const HunterConfig& cfg, uint32_t active_t_cut, uint32_t active_threads,
@@ -249,7 +250,8 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                         "nessler_eq_pct=%.4f\nsess_raw_mps=%.2f\nsess_eff_per_day=%.3e\nsess_s8_deals=%llu\n"
                         "sess_dropped=%llu\nsess_mismatches=%llu\nsess_cycles=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
                         "avg_power_w=%.1f\nthrottle_reasons=%s\nbest=%u/%u\nbest_tricks=%u\nbest_turns=%u\n"
-                        "best_p1=%s\nbest_p2=%s\nstop_reason=%s\n\n",
+                        "best_p1=%s\nbest_p2=%s\ngpu_mean_tricks=%.3f\ngpu_mean_turns=%.2f\ngpu_p1_win_pct=%.3f\n"
+                        "milestones_500_to_1000=%llu/%llu/%llu/%llu/%llu/%llu\nstop_reason=%s\n\n",
                    sanitize_worker_id(ck.worker_id).c_str(), static_cast<unsigned long long>(ck.run_index),
                    static_cast<unsigned long long>(ck.session_salt), gpu_name, drv_ver, sys.cpu_brand.c_str(),
                    sys.is_desktop ? "Desktop" : "Laptop", cfg.quiet_mode ? 1 : 0, active_t_cut, active_threads,
@@ -259,8 +261,12 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                    static_cast<unsigned long long>(sess_mism), static_cast<unsigned long long>(sess_cycles),
                    acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
                    bench::format_throttle_reasons(acc.throttle_or).c_str(), ck.best_tricks, ck.best_turns,
-                   ck.best_tricks, ck.best_turns,
-                   best_p1, best_p2, stop_reason.empty() ? "Running" : stop_reason.c_str());
+                   ck.best_tricks, ck.best_turns, best_p1, best_p2,
+                   stats.gpu_mean_tricks(), stats.gpu_mean_turns(), stats.gpu_p1_win_pct(),
+                   static_cast<unsigned long long>(stats.s8.ge[2]), static_cast<unsigned long long>(stats.s8.ge[3]),
+                   static_cast<unsigned long long>(stats.s8.ge[4]), static_cast<unsigned long long>(stats.s8.ge[5]),
+                   static_cast<unsigned long long>(stats.s8.ge[6]), static_cast<unsigned long long>(stats.s8.ge[7]),
+                   stop_reason.empty() ? "Running" : stop_reason.c_str());
 
     out += "DISCORD SUMMARY:\n```text\n";
     bench::appendf(out, "[%s] %s | %s | %.2fh | %.2fB raw / %.2fe15 eff (%.2f%% Nessler-eq)\n",
@@ -271,6 +277,11 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck,
                    sess_raw_mps, sess_eff_per_day / 1.0e15, active_t_cut, active_threads,
                    cfg.quiet_mode ? " QUIET" : "", acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
                    static_cast<unsigned long long>(sess_dropped), static_cast<unsigned long long>(sess_mism));
+    bench::appendf(out, "Stats: avg %.2f tricks / %.1f turns (P1 %.2f%%) | 500+..1000+: %llu/%llu/%llu/%llu/%llu/%llu\n",
+                   stats.gpu_mean_tricks(), stats.gpu_mean_turns(), stats.gpu_p1_win_pct(),
+                   static_cast<unsigned long long>(stats.s8.ge[2]), static_cast<unsigned long long>(stats.s8.ge[3]),
+                   static_cast<unsigned long long>(stats.s8.ge[4]), static_cast<unsigned long long>(stats.s8.ge[5]),
+                   static_cast<unsigned long long>(stats.s8.ge[6]), static_cast<unsigned long long>(stats.s8.ge[7]));
     bench::appendf(out, "Best: %u tricks / %u turns | P1=%s P2=%s\n```\n",
                    ck.best_tricks, ck.best_turns, best_p1, best_p2);
     return atomic_write_text(path, out);

@@ -20,6 +20,7 @@
 #include "bench_types.hpp"
 #include "hunter_config.hpp"
 #include "hunter_io.hpp"
+#include "hunter_stats.hpp"
 #include "nvml_dyn.hpp"
 #include "sys_probe.hpp"
 
@@ -68,6 +69,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     HunterCheckpoint ck{};
     const bool had_ckpt = load_hunter_ckpt("hunter_ckpt.txt", ck);
     ck.worker_id = sanitize_worker_id(cfg.worker_id);
+    HunterStats base_stats{}, sess_gpu_stats{};
+    load_hunter_stats("hunter_stats.txt", base_stats);
+    AtomicHunterStats a_s8{};
     std::vector<uint64_t> masks, rngs;
     std::vector<uint32_t> vals;
     std::string err;
@@ -107,7 +111,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     std::condition_variable q_cv;
     std::deque<bench::BenchHit> queue;
     bool prod_done = false;
-    std::atomic<uint64_t> a_deals{0ULL}, a_nodes{0ULL}, a_mism{0ULL}, a_cycles{0ULL}, a_raw_now{ck.total_raw_evals};
+    std::atomic<uint64_t> a_mism{0ULL}, a_cycles{0ULL}, a_raw_now{ck.total_raw_evals};
     std::atomic<uint32_t> a_best_t{ck.best_tricks}, a_best_turns{ck.best_turns}, a_temp_now{last_temp_c};
     std::atomic<uint32_t> a_pwr_mw{static_cast<uint32_t>(last_power_w * 1000.0)}, active_batches{0u};
     uint32_t best_turns_seen = ck.best_turns;
@@ -131,7 +135,8 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     if (cnt == 0u && prod_done) break;
                     if (cnt > 0u) active_batches.fetch_add(1u, std::memory_order_acq_rel);
                 }
-                uint64_t ld = 0ULL, ln = 0ULL, lm = 0ULL;
+                S8BatchStats bs{};
+                uint64_t lm = 0ULL;
                 auto record_cand = [&](const GameState64& cand) {
                     VerifiedDeal vd{};
                     if (!verify_elite_deal(cand, vd)) { ++lm; return; }
@@ -139,10 +144,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
                     const bool is_best_t = (vd.tricks > ck.best_tricks) || (vd.tricks == ck.best_tricks && vd.turns > ck.best_turns);
                     const bool is_best_u = (vd.turns > best_turns_seen);
-                    if (is_best_u) {
-                        best_turns_seen = vd.turns;
-                        a_best_turns.store(best_turns_seen, std::memory_order_relaxed);
-                    }
+                    if (is_best_u) { best_turns_seen = vd.turns; a_best_turns.store(best_turns_seen, std::memory_order_relaxed); }
                     if (is_best_t) {
                         ck.best_tricks = vd.tricks; ck.best_turns = vd.turns; ck.best_p1 = vd.p1; ck.best_p2 = vd.p2;
                         a_best_t.store(vd.tricks, std::memory_order_relaxed);
@@ -152,8 +154,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     }
                     if (vd.tricks >= kMinPeakLogTricks || is_best_t || is_best_u || vd.turns > kWorldRecTurns) {
                         append_hunter_peak("hunter_peaks.txt", ck.worker_id, ck.session_salt, vd, w_now,
-                                           a_raw_now.load(std::memory_order_relaxed),
-                                           a_temp_now.load(std::memory_order_relaxed),
+                                           a_raw_now.load(std::memory_order_relaxed), a_temp_now.load(std::memory_order_relaxed),
                                            a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
                     }
                     if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
@@ -179,20 +180,19 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                         in_t = gr.tricks;
                     }
                     const auto hr = harvest_spine_s8(st, in_t, ws);
-                    ++ld; ln += hr.nodes_expanded;
                     if (!hr.valid_finite || hr.invariant_mismatches != 0u) { lm += std::max(1u, hr.invariant_mismatches); continue; }
+                    bs.add_deal(in_t, hr);
                     const uint32_t bt = hr.best_tricks_res.tricks, bu = hr.best_turns_res.turns;
-                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) ||
-                        hr.best_tricks_res.turns > kWorldRecTurns) {
+                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) || hr.best_tricks_res.turns > kWorldRecTurns) {
                         record_cand(hr.best_tricks_state);
                     }
                     if (!states_equal_64(hr.best_turns_state, hr.best_tricks_state) &&
-                        (bu > kWorldRecTurns || bu > a_best_turns.load(std::memory_order_relaxed) ||
-                         hr.best_turns_res.tricks >= kMinPeakLogTricks)) {
+                        (bu > kWorldRecTurns || bu > a_best_turns.load(std::memory_order_relaxed) || hr.best_turns_res.tricks >= kMinPeakLogTricks)) {
                         record_cand(hr.best_turns_state);
                     }
                 }
-                a_deals += ld; a_nodes += ln; a_mism += lm;
+                a_s8.flush_s8(bs);
+                if (lm > 0ULL) a_mism.fetch_add(lm, std::memory_order_relaxed);
                 if (cnt > 0u) active_batches.fetch_sub(1u, std::memory_order_acq_rel);
             }
         });
@@ -217,9 +217,11 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         ck.total_eff_evals = base_eff + static_cast<uint64_t>(sess_eff);
         ck.total_wall_sec  = base_wall + elapsed;
         save_hunter_ckpt("hunter_ckpt.txt", ck);
-        write_hunter_summary("hunter_summary.txt", ck, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
-                             n_workers, raw_mps, eff_day, a_deals.load(), sess_dropped, a_mism.load(),
-                             a_cycles.load(), reason);
+        const HunterStats snap = make_stats_snapshot(base_stats, ck.worker_id, sess_gpu_stats, a_s8);
+        save_hunter_stats("hunter_stats.txt", snap);
+        write_hunter_summary("hunter_summary.txt", ck, snap, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
+                             n_workers, raw_mps, eff_day, a_s8.deals.load(std::memory_order_relaxed),
+                             sess_dropped, a_mism.load(), a_cycles.load(), reason);
     };
 
     bench::BenchSliceResult sl{};
@@ -234,6 +236,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
             gpu_err = true; break;
         }
         sess_raw += sl.evals_done;
+        sess_gpu_stats.add_gpu_slice(sl.stats, sl.raw_slow);
         a_raw_now.store(base_raw + sess_raw, std::memory_order_relaxed);
         sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - cur_t_cut));
         uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
@@ -263,7 +266,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
             const double eff_day = (elapsed > 0.0) ? ((sess_eff / elapsed) * 86400.0) : 0.0;
             std::printf("[%5.0fs] %.1fM/s (%.2fe15/d) | T%u q=%zu | s8=%llu | best=%u | %uC %.0fW | drop=%llu mism=%llu\n",
                         elapsed, raw_mps, eff_day / 1.0e15, cur_t_cut, q_depth,
-                        static_cast<unsigned long long>(a_deals.load()), a_best_t.load(),
+                        static_cast<unsigned long long>(a_s8.deals.load(std::memory_order_relaxed)), a_best_t.load(),
                         last_temp_c, last_power_w, static_cast<unsigned long long>(sess_dropped),
                         static_cast<unsigned long long>(a_mism.load()));
             std::fflush(stdout);

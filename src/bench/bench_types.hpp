@@ -106,8 +106,17 @@ struct GpuSoakResult {
     float           max_slice_ms   = 0.0f;
     uint32_t        soft_throttles = 0u;
     NvmlAccumulator nvml{};
+    BenchSliceStats stats{};
     std::string     note;
 };
+
+inline void accumulate_slice_stats(BenchSliceStats& dst, const BenchSliceStats& src) {
+    dst.finite_games += src.finite_games;
+    dst.sum_tricks   += src.sum_tricks;
+    dst.sum_turns    += src.sum_turns;
+    dst.p1_wins      += src.p1_wins;
+    for (uint32_t i = 0u; i < 32u; ++i) dst.hist[i] += src.hist[i];
+}
 
 struct CpuModeResult {
     bool     ran         = false;
