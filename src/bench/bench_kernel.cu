@@ -244,33 +244,36 @@ bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut
     out = BenchSliceResult{};
     if (!ctx.impl) { err = "bench_gpu_run_slice: null context"; return false; }
     BenchGpuImpl* im = ctx.impl;
-    cudaMemset(im->d_cursor, 0, sizeof(unsigned long long));
-    cudaMemset(im->d_evals_done, 0, sizeof(unsigned long long));
-    cudaMemset(im->d_hit_count, 0, sizeof(uint32_t));
-    cudaMemset(im->d_slow_count, 0, sizeof(uint32_t));
+    auto check = [&](cudaError_t ce, const char* op) {
+        if (ce == cudaSuccess) return true;
+        err = format_cuda_error(static_cast<int>(ce), op);
+        out = BenchSliceResult{};
+        return false;
+    };
+    if (!check(cudaMemset(im->d_cursor, 0, sizeof(unsigned long long)), "memset cursor") ||
+        !check(cudaMemset(im->d_evals_done, 0, sizeof(unsigned long long)), "memset evals") ||
+        !check(cudaMemset(im->d_hit_count, 0, sizeof(uint32_t)), "memset hit_count") ||
+        !check(cudaMemset(im->d_slow_count, 0, sizeof(uint32_t)), "memset slow_count")) return false;
     const detail::BenchSliceCfg cfg{im->d_gen_mask, im->d_gen_rng, im->d_gen_vals,
         im->d_cursor, im->d_evals_done, im->d_hits, im->d_hit_count, im->d_slow, im->d_slow_count,
         target_evals, t_cut, fast_cutoff, ctx.hit_cap, ctx.slow_cap};
-    cudaEventRecord(im->ev_start);
+    if (!check(cudaEventRecord(im->ev_start), "event start")) return false;
     detail::bench_stream_kernel<<<ctx.launch_blocks, kBenchBlockThreads>>>(cfg);
-    cudaError_t e = cudaGetLastError();
-    if (e != cudaSuccess) { err = format_cuda_error(static_cast<int>(e), "kernel launch"); return false; }
-    cudaEventRecord(im->ev_stop);
-    e = cudaEventSynchronize(im->ev_stop);
-    if (e != cudaSuccess) { err = format_cuda_error(static_cast<int>(e), "kernel sync"); return false; }
-    cudaEventElapsedTime(&out.elapsed_ms, im->ev_start, im->ev_stop);
+    if (!check(cudaGetLastError(), "kernel launch") ||
+        !check(cudaEventRecord(im->ev_stop), "event stop") ||
+        !check(cudaEventSynchronize(im->ev_stop), "kernel sync") ||
+        !check(cudaEventElapsedTime(&out.elapsed_ms, im->ev_start, im->ev_stop), "event elapsed")) return false;
 
     unsigned long long done = 0ULL;
-    cudaMemcpy(&done, im->d_evals_done, sizeof(done), cudaMemcpyDeviceToHost);
-    cudaMemcpy(&out.raw_hits, im->d_hit_count, sizeof(uint32_t), cudaMemcpyDeviceToHost);
-    cudaMemcpy(&out.raw_slow, im->d_slow_count, sizeof(uint32_t), cudaMemcpyDeviceToHost);
+    if (!check(cudaMemcpy(&done, im->d_evals_done, sizeof(done), cudaMemcpyDeviceToHost), "copy evals") ||
+        !check(cudaMemcpy(&out.raw_hits, im->d_hit_count, sizeof(uint32_t), cudaMemcpyDeviceToHost), "copy hit_count") ||
+        !check(cudaMemcpy(&out.raw_slow, im->d_slow_count, sizeof(uint32_t), cudaMemcpyDeviceToHost), "copy slow_count")) return false;
     out.evals_done = static_cast<uint64_t>(done);
     if (copy_hits) {
-        out.copied_hits = std::min(out.raw_hits, ctx.hit_cap);
-        out.copied_slow = std::min(out.raw_slow, ctx.slow_cap);
-        if (out.copied_hits > 0u) cudaMemcpy(im->h_hits, im->d_hits, out.copied_hits * sizeof(BenchHit), cudaMemcpyDeviceToHost);
-        if (out.copied_slow > 0u) cudaMemcpy(im->h_slow, im->d_slow, out.copied_slow * sizeof(BenchHit), cudaMemcpyDeviceToHost);
-        out.hits = im->h_hits; out.slow = im->h_slow;
+        const uint32_t nh = std::min(out.raw_hits, ctx.hit_cap), ns = std::min(out.raw_slow, ctx.slow_cap);
+        if ((nh > 0u && !check(cudaMemcpy(im->h_hits, im->d_hits, nh * sizeof(BenchHit), cudaMemcpyDeviceToHost), "copy hits")) ||
+            (ns > 0u && !check(cudaMemcpy(im->h_slow, im->d_slow, ns * sizeof(BenchHit), cudaMemcpyDeviceToHost), "copy slow"))) return false;
+        out.copied_hits = nh; out.copied_slow = ns; out.hits = im->h_hits; out.slow = im->h_slow;
     }
     return true;
 }

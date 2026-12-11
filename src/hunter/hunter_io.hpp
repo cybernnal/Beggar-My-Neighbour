@@ -20,7 +20,7 @@
 
 namespace bmn::hunter {
 
-inline constexpr uint32_t kMinPeakLogTricks = 750u;
+inline constexpr uint32_t kMinPeakLogTricks = 900u;
 inline constexpr uint32_t kAlertTricks      = 1000u;
 inline constexpr uint32_t kWorldRecTricks   = 1164u;
 inline constexpr uint32_t kWorldRecTurns    = 8344u;

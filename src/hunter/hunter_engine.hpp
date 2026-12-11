@@ -25,6 +25,12 @@
 
 namespace bmn::hunter {
 
+inline bool states_equal_64(const GameState64& a, const GameState64& b) {
+    return a.mask[0] == b.mask[0] && a.mask[1] == b.mask[1] &&
+           a.vals[0] == b.vals[0] && a.vals[1] == b.vals[1] &&
+           a.len[0] == b.len[0] && a.len[1] == b.len[1] && a.active == b.active;
+}
+
 inline uint32_t choose_hunter_threads(const bench::CpuTopology& topo, const HunterConfig& cfg,
                                       std::vector<uint32_t>& out_pins) {
     if (cfg.threads > 0u) {
@@ -102,8 +108,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     std::deque<bench::BenchHit> queue;
     bool prod_done = false;
     std::atomic<uint64_t> a_deals{0ULL}, a_nodes{0ULL}, a_mism{0ULL}, a_raw_now{ck.total_raw_evals};
-    std::atomic<uint32_t> a_best_t{ck.best_tricks}, a_temp_now{last_temp_c};
-    std::atomic<uint32_t> a_pwr_mw{static_cast<uint32_t>(last_power_w * 1000.0)};
+    std::atomic<uint32_t> a_best_t{ck.best_tricks}, a_best_turns{ck.best_turns}, a_temp_now{last_temp_c};
+    std::atomic<uint32_t> a_pwr_mw{static_cast<uint32_t>(last_power_w * 1000.0)}, active_batches{0u};
+    uint32_t best_turns_seen = ck.best_turns;
     const auto t_start = bench::BenchClock::now();
     const uint64_t base_raw = ck.total_raw_evals, base_eff = ck.total_eff_evals;
     const double base_wall = ck.total_wall_sec;
@@ -122,8 +129,38 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     q_cv.wait(lk, [&]() { return !queue.empty() || prod_done; });
                     while (cnt < batch.size() && !queue.empty()) { batch[cnt++] = queue.front(); queue.pop_front(); }
                     if (cnt == 0u && prod_done) break;
+                    if (cnt > 0u) active_batches.fetch_add(1u, std::memory_order_acq_rel);
                 }
                 uint64_t ld = 0ULL, ln = 0ULL, lm = 0ULL;
+                auto record_cand = [&](const GameState64& cand) {
+                    VerifiedDeal vd{};
+                    if (!verify_elite_deal(cand, vd)) { ++lm; return; }
+                    std::lock_guard<std::mutex> ilk(io_mtx);
+                    const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
+                    const bool is_best_t = (vd.tricks > ck.best_tricks) || (vd.tricks == ck.best_tricks && vd.turns > ck.best_turns);
+                    const bool is_best_u = (vd.turns > best_turns_seen);
+                    if (is_best_u) {
+                        best_turns_seen = vd.turns;
+                        a_best_turns.store(best_turns_seen, std::memory_order_relaxed);
+                    }
+                    if (is_best_t) {
+                        ck.best_tricks = vd.tricks; ck.best_turns = vd.turns; ck.best_p1 = vd.p1; ck.best_p2 = vd.p2;
+                        a_best_t.store(vd.tricks, std::memory_order_relaxed);
+                        std::printf("[NEW BEST] %u tricks / %u turns (EXACT) | P1=%s P2=%s\n",
+                                    vd.tricks, vd.turns, vd.p1.c_str(), vd.p2.c_str());
+                        std::fflush(stdout);
+                    }
+                    if (vd.tricks >= kMinPeakLogTricks || is_best_t || is_best_u || vd.turns > kWorldRecTurns) {
+                        append_hunter_peak("hunter_peaks.txt", ck.worker_id, ck.session_salt, vd, w_now,
+                                           a_raw_now.load(std::memory_order_relaxed),
+                                           a_temp_now.load(std::memory_order_relaxed),
+                                           a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
+                    }
+                    if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
+                        write_world_record_alert("WORLD_RECORD_CANDIDATE.txt", ck.worker_id, ck.session_salt,
+                                                 vd, w_now, a_raw_now.load(std::memory_order_relaxed));
+                    }
+                };
                 for (size_t i = 0u; i < cnt; ++i) {
                     const auto st = bench::unpack_26(batch[i].mask, batch[i].vals);
                     uint32_t in_t = batch[i].tricks;
@@ -136,38 +173,24 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     ++ld; ln += hr.nodes_expanded;
                     if (!hr.valid_finite || hr.invariant_mismatches != 0u) { lm += std::max(1u, hr.invariant_mismatches); continue; }
                     const uint32_t bt = hr.best_tricks_res.tricks, bu = hr.best_turns_res.turns;
-                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) || bu > kWorldRecTurns) {
-                        const GameState64& cand = (bu > kWorldRecTurns && bt <= kWorldRecTricks) ? hr.best_turns_state : hr.best_tricks_state;
-                        VerifiedDeal vd{};
-                        if (!verify_elite_deal(cand, vd)) { ++lm; continue; }
-                        std::lock_guard<std::mutex> ilk(io_mtx);
-                        const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
-                        const bool is_best = (vd.tricks > ck.best_tricks) || (vd.tricks == ck.best_tricks && vd.turns > ck.best_turns);
-                        if (is_best) {
-                            ck.best_tricks = vd.tricks; ck.best_turns = vd.turns; ck.best_p1 = vd.p1; ck.best_p2 = vd.p2;
-                            a_best_t.store(vd.tricks, std::memory_order_relaxed);
-                            std::printf("[NEW BEST] %u tricks / %u turns (EXACT) | P1=%s P2=%s\n",
-                                        vd.tricks, vd.turns, vd.p1.c_str(), vd.p2.c_str());
-                            std::fflush(stdout);
-                        }
-                        if (vd.tricks >= kMinPeakLogTricks || is_best || vd.turns > kWorldRecTurns) {
-                            append_hunter_peak("hunter_peaks.txt", ck.worker_id, ck.session_salt, vd, w_now,
-                                               a_raw_now.load(std::memory_order_relaxed),
-                                               a_temp_now.load(std::memory_order_relaxed),
-                                               a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
-                        }
-                        if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
-                            write_world_record_alert("WORLD_RECORD_CANDIDATE.txt", ck.worker_id, ck.session_salt,
-                                                     vd, w_now, a_raw_now.load(std::memory_order_relaxed));
-                        }
+                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) ||
+                        hr.best_tricks_res.turns > kWorldRecTurns) {
+                        record_cand(hr.best_tricks_state);
+                    }
+                    if (!states_equal_64(hr.best_turns_state, hr.best_tricks_state) &&
+                        (bu > kWorldRecTurns || bu > a_best_turns.load(std::memory_order_relaxed) ||
+                         hr.best_turns_res.tricks >= kMinPeakLogTricks)) {
+                        record_cand(hr.best_turns_state);
                     }
                 }
                 a_deals += ld; a_nodes += ln; a_mism += lm;
+                if (cnt > 0u) active_batches.fetch_sub(1u, std::memory_order_acq_rel);
             }
         });
     }
 
     uint64_t target_evals = bench::kBenchInitSliceEvals, sess_raw = 0ULL, sess_dropped = 0ULL;
+    uint32_t clean_slices = 0u;
     double sess_eff = 0.0;
     auto last_log = t_start, last_ckpt = t_start;
     bool gpu_err = false;
@@ -204,15 +227,24 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         a_raw_now.store(base_raw + sess_raw, std::memory_order_relaxed);
         sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - cur_t_cut));
         uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
-        size_t q_depth = 0u;
+        size_t q_before = 0u, q_depth = 0u;
         {
             std::lock_guard<std::mutex> lk(q_mtx);
+            q_before = queue.size();
             for (uint32_t i = 0u; i < sl.copied_slow; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.slow[i]); else ++slice_drop; }
             for (uint32_t i = 0u; i < sl.copied_hits; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.hits[i]); else ++slice_drop; }
             q_depth = queue.size();
         }
         q_cv.notify_all();
-        if (slice_drop > 0ULL) { sess_dropped += slice_drop; cur_t_cut = std::min(340u, cur_t_cut + 2u); }
+        if (slice_drop > 0ULL) {
+            sess_dropped += slice_drop;
+            cur_t_cut = std::min(340u, cur_t_cut + 2u);
+            clean_slices = 0u;
+        } else if (cur_t_cut > cfg.t_cut && q_before == 0u) {
+            if (++clean_slices >= 60u) { cur_t_cut = std::max(cfg.t_cut, cur_t_cut - 2u); clean_slices = 0u; }
+        } else {
+            clean_slices = 0u;
+        }
         target_evals = bench::next_safe_slice(target_evals, sl.elapsed_ms);
 
         if (std::chrono::duration<double>(now - last_log).count() >= 30.0) {
@@ -226,7 +258,16 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                         static_cast<unsigned long long>(a_mism.load()));
             std::fflush(stdout);
         }
-        if (std::chrono::duration<double>(now - last_ckpt).count() >= 300.0) { last_ckpt = now; save_all("Running"); }
+        if (std::chrono::duration<double>(now - last_ckpt).count() >= 300.0) {
+            last_ckpt = now;
+            for (int w = 0; w < 20; ++w) {
+                bool empty_q = false;
+                { std::lock_guard<std::mutex> lk(q_mtx); empty_q = queue.empty(); }
+                if (empty_q && active_batches.load(std::memory_order_acquire) == 0u) break;
+                Sleep(10);
+            }
+            save_all("Running");
+        }
     }
 
     { std::lock_guard<std::mutex> lk(q_mtx); prod_done = true; }
