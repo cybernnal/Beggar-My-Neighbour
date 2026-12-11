@@ -92,8 +92,9 @@ struct BenchSliceResult {
     uint32_t        raw_slow    = 0u;
     uint32_t        copied_slow = 0u;
     float           elapsed_ms  = 0.0f;
-    const BenchHit* hits        = nullptr; // Pinned host view valid until next slice/destroy
-    const BenchHit* slow        = nullptr;
+    const BenchHit* hits            = nullptr; // Pinned host view valid until next slice/destroy
+    const BenchHit* slow            = nullptr;
+    bool            stats_collected = false;
     BenchSliceStats stats{};
 };
 
@@ -139,7 +140,7 @@ bool bench_gpu_readback_seeds(const BenchGpuCtx& ctx, uint64_t* mask, uint32_t* 
 
 bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut,
                          uint32_t fast_cutoff, bool copy_hits, BenchSliceResult& out,
-                         std::string& err);
+                         std::string& err, bool collect_stats = false);
 
 bool bench_gpu_verify_batch(const BenchVerifyCase* cases, BenchVerifyOut* results,
                             uint32_t count, uint32_t fast_cutoff, std::string& err);

@@ -36,31 +36,34 @@ bool is_better_gpu(const BenchGpuSummary& cand, const BenchGpuSummary& cur) {
 
 bool configure_occupancy(BenchGpuInfo& info, std::string& err) {
     cudaFuncAttributes fattr{};
-    const cudaError_t aerr = cudaFuncGetAttributes(&fattr, detail::bench_stream_kernel);
+    const cudaError_t aerr = cudaFuncGetAttributes(&fattr, detail::bench_stream_kernel<false>);
     if (aerr != cudaSuccess) { err = format_cuda_error(static_cast<int>(aerr), "cudaFuncGetAttributes"); return false; }
     info.kernel_regs         = fattr.numRegs;
     info.kernel_shared_bytes = static_cast<uint32_t>(fattr.sharedSizeBytes);
     info.kernel_local_bytes  = static_cast<uint32_t>(fattr.localSizeBytes);
 
-    int carveout = 60, active = 0;
-    cudaFuncSetAttribute(detail::bench_stream_kernel, cudaFuncAttributePreferredSharedMemoryCarveout, carveout);
-    const cudaError_t oerr = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-        &active, detail::bench_stream_kernel, static_cast<int>(kBenchBlockThreads), 0);
+    auto set_carve = [](int pct) {
+        cudaFuncSetAttribute(detail::bench_stream_kernel<false>, cudaFuncAttributePreferredSharedMemoryCarveout, pct);
+        cudaFuncSetAttribute(detail::bench_stream_kernel<true>,  cudaFuncAttributePreferredSharedMemoryCarveout, pct);
+    };
+    auto occ = [](auto fn, int& out_b) {
+        return cudaOccupancyMaxActiveBlocksPerMultiprocessor(&out_b, fn, static_cast<int>(kBenchBlockThreads), 0);
+    };
+    int carveout = 60, af = 0, at = 0;
+    set_carve(carveout);
+    const cudaError_t oerr = occ(detail::bench_stream_kernel<false>, af);
     if (oerr != cudaSuccess) { err = format_cuda_error(static_cast<int>(oerr), "cudaOccupancyMaxActiveBlocks"); return false; }
-    if (active < 6 && info.selected.sm_major >= 8) {
-        int active_max = 0;
-        cudaFuncSetAttribute(detail::bench_stream_kernel,
-                             cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
-        if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                &active_max, detail::bench_stream_kernel, static_cast<int>(kBenchBlockThreads), 0) == cudaSuccess &&
-            active_max > active) {
-            active = active_max; carveout = 100;
-        } else {
-            cudaFuncSetAttribute(detail::bench_stream_kernel, cudaFuncAttributePreferredSharedMemoryCarveout, 60);
-        }
+    occ(detail::bench_stream_kernel<true>, at);
+    if (std::min(af, at) < 6 && info.selected.sm_major >= 8) {
+        int af2 = 0, at2 = 0;
+        set_carve(cudaSharedmemCarveoutMaxShared);
+        if (occ(detail::bench_stream_kernel<false>, af2) == cudaSuccess &&
+            occ(detail::bench_stream_kernel<true>, at2) == cudaSuccess &&
+            std::min(af2, at2) > std::min(af, at)) { af = af2; carveout = 100; }
+        else { set_carve(60); }
     }
-    info.carveout_pct         = carveout;
-    info.active_blocks_per_sm = std::max(1, active);
+    info.carveout_pct = carveout;
+    info.active_blocks_per_sm = std::max(1, af);
     info.max_warps_per_sm     = query_attr(cudaDevAttrMaxThreadsPerMultiProcessor, info.selected_device) / 32;
     info.launch_blocks        = static_cast<uint32_t>(std::max(1, info.selected.sm_count))
                               * static_cast<uint32_t>(info.active_blocks_per_sm);
@@ -99,15 +102,11 @@ BenchGpuInfo probe_and_select_gpu(const std::string& nvml_driver_ver) {
     BenchGpuInfo info{};
     cudaDriverGetVersion(&info.driver_version);
     cudaRuntimeGetVersion(&info.runtime_version);
-    if (info.driver_version == 0) {
-        info.error_msg = "No NVIDIA CUDA driver found (nvcuda.dll missing).";
-        return info;
-    }
+    if (info.driver_version == 0) { info.error_msg = "No NVIDIA CUDA driver found (nvcuda.dll missing)."; return info; }
     if (info.driver_version < kBenchMinCudaDriver) {
         const std::string nv = nvml_driver_ver.empty() ? "unknown" : nvml_driver_ver;
         info.error_msg = "Installed NVIDIA driver (v" + nv + ", CUDA " + format_cuda_ver(info.driver_version)
-                       + ") is below CUDA 13.x minimum (R580+ / CUDA 13.0+). "
-                       + "Update NVIDIA Game Ready/Studio driver from nvidia.com/drivers and re-run.";
+                       + ") is below CUDA 13.x minimum (R580+ / CUDA 13.0+). Update from nvidia.com/drivers and re-run.";
         return info;
     }
     info.minor_ver_compat = (info.driver_version < info.runtime_version);
@@ -175,10 +174,8 @@ bool bench_gpu_create(const BenchGpuInfo& info, uint32_t hit_cap, uint32_t slow_
     }
     auto* im = new BenchGpuImpl();
     out.impl = im;
-    out.launch_blocks = info.launch_blocks;
-    out.persistent_threads = info.persistent_threads;
-    out.hit_cap = std::max<uint32_t>(1024u, hit_cap);
-    out.slow_cap = std::max<uint32_t>(64u, slow_cap);
+    out.launch_blocks = info.launch_blocks; out.persistent_threads = info.persistent_threads;
+    out.hit_cap = std::max<uint32_t>(1024u, hit_cap); out.slow_cap = std::max<uint32_t>(64u, slow_cap);
     const size_t nt = out.persistent_threads;
     const cudaError_t errs[] = {
         cudaSetDevice(info.selected_device),
@@ -237,7 +234,7 @@ bool bench_gpu_readback_seeds(const BenchGpuCtx& ctx, uint64_t* mask, uint32_t* 
 
 bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut,
                          uint32_t fast_cutoff, bool copy_hits, BenchSliceResult& out,
-                         std::string& err) {
+                         std::string& err, bool collect_stats) {
     out = BenchSliceResult{};
     if (!ctx.impl) { err = "bench_gpu_run_slice: null context"; return false; }
     BenchGpuImpl* im = ctx.impl;
@@ -249,14 +246,15 @@ bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut
     };
     if (!check(cudaMemset(im->d_cursor, 0, sizeof(unsigned long long)), "memset cursor") ||
         !check(cudaMemset(im->d_evals_done, 0, sizeof(unsigned long long)), "memset evals") ||
-        !check(cudaMemset(im->d_stats, 0, kBenchStatsCount * sizeof(unsigned long long)), "memset stats") ||
+        (collect_stats && !check(cudaMemset(im->d_stats, 0, kBenchStatsCount * sizeof(unsigned long long)), "memset stats")) ||
         !check(cudaMemset(im->d_hit_count, 0, sizeof(uint32_t)), "memset hit_count") ||
         !check(cudaMemset(im->d_slow_count, 0, sizeof(uint32_t)), "memset slow_count")) return false;
     const detail::BenchSliceCfg cfg{im->d_gen_mask, im->d_gen_rng, im->d_gen_vals, im->d_hit_count,
-        im->d_slow_count, im->d_cursor, im->d_evals_done, im->d_stats, im->d_hits, im->d_slow,
-        target_evals, t_cut, fast_cutoff, ctx.hit_cap, ctx.slow_cap};
+        im->d_slow_count, im->d_cursor, im->d_evals_done, collect_stats ? im->d_stats : nullptr,
+        im->d_hits, im->d_slow, target_evals, t_cut, fast_cutoff, ctx.hit_cap, ctx.slow_cap};
     if (!check(cudaEventRecord(im->ev_start), "event start")) return false;
-    detail::bench_stream_kernel<<<ctx.launch_blocks, kBenchBlockThreads>>>(cfg);
+    if (collect_stats) detail::bench_stream_kernel<true><<<ctx.launch_blocks, kBenchBlockThreads>>>(cfg);
+    else               detail::bench_stream_kernel<false><<<ctx.launch_blocks, kBenchBlockThreads>>>(cfg);
     if (!check(cudaGetLastError(), "kernel launch") ||
         !check(cudaEventRecord(im->ev_stop), "event stop") ||
         !check(cudaEventSynchronize(im->ev_stop), "kernel sync") ||
@@ -264,10 +262,11 @@ bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut
 
     unsigned long long done = 0ULL;
     if (!check(cudaMemcpy(&done, im->d_evals_done, sizeof(done), cudaMemcpyDeviceToHost), "copy evals") ||
-        !check(cudaMemcpy(&out.stats, im->d_stats, sizeof(BenchSliceStats), cudaMemcpyDeviceToHost), "copy stats") ||
+        (collect_stats && !check(cudaMemcpy(&out.stats, im->d_stats, sizeof(BenchSliceStats), cudaMemcpyDeviceToHost), "copy stats")) ||
         !check(cudaMemcpy(&out.raw_hits, im->d_hit_count, sizeof(uint32_t), cudaMemcpyDeviceToHost), "copy hit_count") ||
         !check(cudaMemcpy(&out.raw_slow, im->d_slow_count, sizeof(uint32_t), cudaMemcpyDeviceToHost), "copy slow_count")) return false;
     out.evals_done = static_cast<uint64_t>(done);
+    out.stats_collected = collect_stats;
     if (copy_hits) {
         const uint32_t nh = std::min(out.raw_hits, ctx.hit_cap), ns = std::min(out.raw_slow, ctx.slow_cap);
         if ((nh > 0u && !check(cudaMemcpy(im->h_hits, im->d_hits, nh * sizeof(BenchHit), cudaMemcpyDeviceToHost), "copy hits")) ||

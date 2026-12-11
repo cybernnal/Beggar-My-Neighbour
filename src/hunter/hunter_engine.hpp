@@ -198,7 +198,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         });
     }
 
-    uint64_t target_evals = bench::kBenchInitSliceEvals, sess_raw = 0ULL, sess_dropped = 0ULL;
+    uint64_t target_evals = bench::kBenchInitSliceEvals, sess_raw = 0ULL, sess_dropped = 0ULL, slice_idx = 0ULL;
     uint32_t clean_slices = 0u;
     double sess_eff = 0.0;
     auto last_log = t_start, last_ckpt = t_start;
@@ -232,11 +232,12 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         if (!check_hunter_guards(nvml, acc, sys.is_desktop, false, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) break;
         a_temp_now.store(last_temp_c, std::memory_order_relaxed);
         a_pwr_mw.store(static_cast<uint32_t>(last_power_w * 1000.0), std::memory_order_relaxed);
-        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason)) {
+        const bool sample_stats = ((slice_idx++ & 31ULL) == 0ULL);
+        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason, sample_stats)) {
             gpu_err = true; break;
         }
         sess_raw += sl.evals_done;
-        sess_gpu_stats.add_gpu_slice(sl.stats, sl.raw_slow);
+        if (sl.stats_collected) sess_gpu_stats.add_gpu_slice(sl.stats, sl.raw_slow);
         a_raw_now.store(base_raw + sess_raw, std::memory_order_relaxed);
         sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - cur_t_cut));
         uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
@@ -287,7 +288,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     q_cv.notify_all();
     for (auto& th : workers) th.join();
     save_all(stop_reason);
-    std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, hunter_summary.txt (best=%u/%u, cum_raw=%.2fB)\n",
+    std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, hunter_stats.txt, hunter_summary.txt (best=%u/%u, cum_raw=%.2fB)\n",
                 stop_reason.c_str(), ck.best_tricks, ck.best_turns, static_cast<double>(ck.total_raw_evals) / 1.0e9);
     std::fflush(stdout);
     return gpu_err ? 1 : 0;

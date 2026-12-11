@@ -142,21 +142,22 @@ inline GpuSoakResult run_stage2_raw(BenchGpuCtx& ctx, const NvmlDyn& nvml,
         return r;
     }
     BenchSliceResult sl{};
-    if (!bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note)) {
+    if (!bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, false)) {
         r.hard_abort = true;
         return r;
     }
     target_evals = next_safe_slice(target_evals, sl.elapsed_ms);
     const auto t0 = BenchClock::now();
     while (std::chrono::duration<double>(BenchClock::now() - t0).count() < budget_sec) {
+        const bool sample_stats = ((r.slices & 31u) == 0u);
         if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, false, r.soft_throttles, r.note) ||
-            !bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note)) {
+            !bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, sample_stats)) {
             r.hard_abort = true;
             break;
         }
         r.evals_done += sl.evals_done;
         ++r.slices;
-        accumulate_slice_stats(r.stats, sl.stats);
+        if (sl.stats_collected) accumulate_slice_stats(r.stats, sl.stats);
         r.max_slice_ms = std::max(r.max_slice_ms, sl.elapsed_ms);
         target_evals = next_safe_slice(target_evals, sl.elapsed_ms);
     }
