@@ -1,7 +1,7 @@
 param(
     [string]$ExePath = "build\release\bmn_hunter.exe",
     [string]$OutZip = "dist\bmn_hunter_kit.zip",
-    [string]$WorkerId = "W00",
+    [string]$WorkerId = "AUTO",
     [int]$TCut = 260,
     [int]$Threads = 0,
     [int]$UseSmt = 0,

@@ -27,7 +27,7 @@ inline constexpr uint32_t kStateBinMagic   = 0x424D4E53u; // "BMNS"
 inline constexpr uint32_t kStateBinVersion = 1u;
 
 struct HunterConfig {
-    std::string worker_id   = "W00";
+    std::string worker_id   = "AUTO";
     bool        calibrated  = false;
     uint32_t    t_cut       = 260u;
     uint32_t    threads     = 0u; // 0 = auto
@@ -86,6 +86,10 @@ inline std::string sanitize_worker_id(const std::string& raw) {
     return out.empty() ? "W00" : out;
 }
 
+inline bool is_auto_worker_id(const std::string& id) {
+    return id.empty() || id == "AUTO" || id == "auto";
+}
+
 inline uint64_t hash_worker_id(const std::string& wid) {
     uint64_t h = 14695981039346656037ULL;
     for (unsigned char c : wid) { h ^= c; h *= 1099511628211ULL; }
@@ -108,6 +112,13 @@ inline uint64_t generate_session_salt() {
     const uint64_t pid = static_cast<uint64_t>(GetCurrentProcessId()), tsc = static_cast<uint64_t>(__rdtsc());
     const uint64_t salt = mix64(os_rand ^ mix64(t1) ^ mix64((t2 << 17u) ^ pid) ^ mix64(tsc));
     return (salt != 0ULL) ? salt : 0x9E3779B97F4A7C15ULL;
+}
+
+inline std::string generate_random_worker_id() {
+    char buf[16];
+    const uint32_t tag = static_cast<uint32_t>(generate_session_salt() & 0xFFFFFFULL);
+    std::snprintf(buf, sizeof(buf), "W_%06X", tag);
+    return std::string(buf);
 }
 
 inline bool atomic_write_bytes(const char* path, const void* data, size_t len) {

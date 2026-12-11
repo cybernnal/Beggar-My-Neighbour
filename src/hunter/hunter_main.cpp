@@ -242,8 +242,17 @@ int main(int argc, char** argv) {
     HunterConfig file_cfg{};
     file_cfg.hard_temp_c = sys.is_desktop ? 84u : 83u;
     load_hunter_config("hunter_config.txt", file_cfg);
+    if (!cli.has_wid && is_auto_worker_id(file_cfg.worker_id)) {
+        HunterCheckpoint prev_ck{};
+        if (load_hunter_ckpt("hunter_ckpt.txt", prev_ck) && !is_auto_worker_id(prev_ck.worker_id)) {
+            file_cfg.worker_id = prev_ck.worker_id;
+        } else {
+            file_cfg.worker_id = generate_random_worker_id();
+        }
+        save_hunter_config("hunter_config.txt", file_cfg);
+    }
     HunterConfig cfg = file_cfg;
-    if (cli.has_wid)     cfg.worker_id  = cli.worker_id;
+    if (cli.has_wid)     cfg.worker_id  = is_auto_worker_id(cli.worker_id) ? generate_random_worker_id() : cli.worker_id;
     if (cli.set_quiet)   cfg.quiet_mode = true;
     if (cli.has_hours)   cfg.max_hours  = cli.hours;
     if (cli.has_t_cut)   cfg.t_cut      = cli.t_cut;
