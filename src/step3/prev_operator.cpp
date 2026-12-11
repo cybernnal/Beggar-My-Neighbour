@@ -127,7 +127,7 @@ size_t enumerate_prev_states(const GameState64& s,
         pred.active = static_cast<uint8_t>(winner ^ sp.starter_rel);
         assert_state_invariants_64(pred);
 
-        if (filter_dead_ends && pred.len[1] != kHandSize && !state_has_prev(pred)) {
+        if (filter_dead_ends && (pred.len[0] != kHandSize || pred.len[1] != kHandSize) && !state_has_prev(pred)) {
             continue;
         }
         out[written++] = pred;

@@ -152,6 +152,7 @@ __device__ __forceinline__ void emit_bench_hit(
     if (slot < cap) buf[slot] = BenchHit{static_cast<uint64_t>(mLo) | (static_cast<uint64_t>(mHi) << 32u), vals, tricks, turns, flags};
 }
 
+static_assert(kBenchBlockThreads == 256u, "StatsBuf zeroing assumes 256 threads/block");
 template <bool kCollectStats>
 __global__ void __launch_bounds__(kBenchBlockThreads, BMN_BENCH_MIN_BLKS)
 bench_stream_kernel(BenchSliceCfg cfg) {

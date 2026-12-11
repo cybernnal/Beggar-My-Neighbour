@@ -33,16 +33,16 @@ When the GPU finds a finite deal with `T >= T_cut` (e.g. `260` tricks), an async
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `6.94T` raw GPU evals / `208.0T` effective games over `4.84h`; independently verified `EXACT` via `bitboard64` + `ref_sim` + Brent)*
+*(Zero Nessler seeding; `W00` at `9.92T` raw GPU evals / `297.2T` effective games over `6.90h` at `~460 M/s`; independently verified `EXACT` via `bitboard64` + `ref_sim` + Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
 | **953** | **6,799** | P2 | `-AQ-AJ--K----J----K------J` | `Q-A--A---K----------JQK-Q-` |
+| **932** | 6,646 | P1 | `--A----J--------QJAJ---A--` | `--Q-----A-Q---K-----KKJ-KQ` |
 | **925** | 6,531 | P1 | `-------AJA-Q----J--J-Q---K` | `---AQ-K-K-----J----Q-K---A` |
 | **906** | 6,509 | P1 | `JQ--Q-------K----A--J--J--` | `--A----A------KJQKA---Q--K` |
 | **904** | 6,467 | P2 | `----J-J-----JK---Q-A---K-K` | `-A--QA--Q------KJ-Q------A` |
 | **899** | 6,463 | P2 | `-QJ----Q-A--A--K-J----JJQ-` | `---K-K--------Q------K-AA-` |
-| **890** | 6,324 | P2 | `----AQ-J--AK------Q-J---QJ` | `--K-A---------Q----KJA-K--` |
 
 - **Empirical full-deck stats (`22.41B` sampled games):** mean = `34.4858` tricks / `254.6967` cards (`7.3856` cards/trick), P1 win rate = `49.7677%`, tail decay $\lambda = 0.034847$.
 

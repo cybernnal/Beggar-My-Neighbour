@@ -189,7 +189,7 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
         p2 = cards_to_string(c2);
         valid_deck = validate_standard_deal(c1, c2, true);
         if (valid_deck) {
-            const GameResult rref = simulate_game_ref(c1, c2, 0u, T_max, T_fast);
+            const GameResult rref = simulate_game_ref(c1, c2, 0u, T_max, bench::kBenchFastCutoff);
             exact = (rref.status == gr.status) &&
                     (gr.status != GameStatus::INFINITE_CYCLE || rref.cycle_period == gr.cycle_period);
         }
@@ -245,23 +245,24 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, c
     out.reserve(2048u);
     out += "# BMN Offline Fleet Summary (Zero-PII)\n";
     bench::appendf(out, "worker_id=%s\nrun_index=%llu\nsession_salt=%016llx\ngpu=%s\ndriver_version=%s\n"
-                        "cpu_brand=%s\nform_factor=%s\nquiet_mode=%d\nt_cut=%u\nthreads=%u\n"
-                        "total_wall_sec=%.2f\ntotal_hours=%.4f\ntotal_raw_evals=%llu\ntotal_eff_evals=%llu\n"
-                        "nessler_eq_pct=%.4f\nsess_raw_mps=%.2f\nsess_eff_per_day=%.3e\nsess_s8_deals=%llu\n"
-                        "sess_dropped=%llu\nsess_mismatches=%llu\nsess_cycles=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
-                        "avg_power_w=%.1f\nthrottle_reasons=%s\nbest=%u/%u\nbest_tricks=%u\nbest_turns=%u\n"
-                        "best_p1=%s\nbest_p2=%s\ngpu_mean_tricks=%.3f\ngpu_mean_turns=%.2f\ngpu_p1_win_pct=%.3f\n"
-                        "milestones_500_to_1000=%llu/%llu/%llu/%llu/%llu/%llu\nstop_reason=%s\n\n",
+                        "cpu_brand=%s\nform_factor=%s\nquiet_mode=%d\nt_cut=%u\nthreads=%u\n",
                    sanitize_worker_id(ck.worker_id).c_str(), static_cast<unsigned long long>(ck.run_index),
                    static_cast<unsigned long long>(ck.session_salt), gpu_name, drv_ver, sys.cpu_brand.c_str(),
-                   sys.is_desktop ? "Desktop" : "Laptop", cfg.quiet_mode ? 1 : 0, active_t_cut, active_threads,
+                   sys.is_desktop ? "Desktop" : "Laptop", cfg.quiet_mode ? 1 : 0, active_t_cut, active_threads);
+    bench::appendf(out, "total_wall_sec=%.2f\ntotal_hours=%.4f\ntotal_raw_evals=%llu\ntotal_eff_evals=%llu\n"
+                        "nessler_eq_pct=%.4f\nsess_raw_mps=%.2f\nsess_eff_per_day=%.3e\nsess_s8_deals=%llu\n"
+                        "sess_dropped=%llu\nsess_mismatches=%llu\nsess_cycles=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
+                        "avg_power_w=%.1f\nthrottle_reasons=%s\n",
                    ck.total_wall_sec, total_hours, static_cast<unsigned long long>(ck.total_raw_evals),
                    static_cast<unsigned long long>(ck.total_eff_evals), nessler_pct, sess_raw_mps, sess_eff_per_day,
                    static_cast<unsigned long long>(sess_s8_deals), static_cast<unsigned long long>(sess_dropped),
                    static_cast<unsigned long long>(sess_mism), static_cast<unsigned long long>(sess_cycles),
                    acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
-                   bench::format_throttle_reasons(acc.throttle_or).c_str(), ck.best_tricks, ck.best_turns,
-                   ck.best_tricks, ck.best_turns, best_p1, best_p2,
+                   bench::format_throttle_reasons(acc.throttle_or).c_str());
+    bench::appendf(out, "best=%u/%u\nbest_tricks=%u\nbest_turns=%u\nbest_p1=%s\nbest_p2=%s\n"
+                        "gpu_mean_tricks=%.3f\ngpu_mean_turns=%.2f\ngpu_p1_win_pct=%.3f\n"
+                        "milestones_500_to_1000=%llu/%llu/%llu/%llu/%llu/%llu\nstop_reason=%s\n\n",
+                   ck.best_tricks, ck.best_turns, ck.best_tricks, ck.best_turns, best_p1, best_p2,
                    stats.gpu_mean_tricks(), stats.gpu_mean_turns(), stats.gpu_p1_win_pct(),
                    static_cast<unsigned long long>(stats.s8.ge[2]), static_cast<unsigned long long>(stats.s8.ge[3]),
                    static_cast<unsigned long long>(stats.s8.ge[4]), static_cast<unsigned long long>(stats.s8.ge[5]),

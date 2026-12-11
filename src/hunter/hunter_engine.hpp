@@ -183,7 +183,8 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     if (!hr.valid_finite || hr.invariant_mismatches != 0u) { lm += std::max(1u, hr.invariant_mismatches); continue; }
                     bs.add_deal(in_t, hr);
                     const uint32_t bt = hr.best_tricks_res.tricks, bu = hr.best_turns_res.turns;
-                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) || hr.best_tricks_res.turns > kWorldRecTurns) {
+                    if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) ||
+                        hr.best_tricks_res.turns > kWorldRecTurns || hr.best_tricks_res.turns > a_best_turns.load(std::memory_order_relaxed)) {
                         record_cand(hr.best_tricks_state);
                     }
                     if (!states_equal_64(hr.best_turns_state, hr.best_tricks_state) &&
@@ -245,20 +246,18 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         {
             std::lock_guard<std::mutex> lk(q_mtx);
             q_before = queue.size();
-            for (uint32_t i = 0u; i < sl.copied_slow; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.slow[i]); else ++slice_drop; }
-            for (uint32_t i = 0u; i < sl.copied_hits; ++i) { if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.hits[i]); else ++slice_drop; }
+            for (uint32_t i = 0u; i < sl.copied_slow; ++i) queue.push_front(sl.slow[i]);
+            for (uint32_t i = 0u; i < sl.copied_hits; ++i) {
+                if (sl.hits[i].tricks >= 700u) queue.push_front(sl.hits[i]);
+                else if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.hits[i]);
+                else ++slice_drop;
+            }
             q_depth = queue.size();
         }
         q_cv.notify_all();
-        if (slice_drop > 0ULL) {
-            sess_dropped += slice_drop;
-            cur_t_cut = std::min(340u, cur_t_cut + 2u);
-            clean_slices = 0u;
-        } else if (cur_t_cut > cfg.t_cut && q_before == 0u) {
-            if (++clean_slices >= 60u) { cur_t_cut = std::max(cfg.t_cut, cur_t_cut - 2u); clean_slices = 0u; }
-        } else {
-            clean_slices = 0u;
-        }
+        if (slice_drop > 0ULL) { sess_dropped += slice_drop; cur_t_cut = std::min(340u, cur_t_cut + 2u); clean_slices = 0u; }
+        else if (cur_t_cut > cfg.t_cut && q_before == 0u) { if (++clean_slices >= 60u) { cur_t_cut = std::max(cfg.t_cut, cur_t_cut - 2u); clean_slices = 0u; } }
+        else { clean_slices = 0u; }
         target_evals = bench::next_safe_slice(target_evals, sl.elapsed_ms);
 
         if (std::chrono::duration<double>(now - last_log).count() >= 30.0) {

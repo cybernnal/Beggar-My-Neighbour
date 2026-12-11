@@ -223,6 +223,10 @@ inline bool load_gpu_state_bin(const char* path, uint32_t expected_threads, uint
     if (!ifs || compute_state_checksum(masks, vals, rngs) != hdr.checksum) return false;
     for (uint32_t i = 0u; i < expected_threads; ++i) {
         if ((masks[i] >> kDeckSize) != 0ULL || popcount64(masks[i]) != kTotalCourts || rngs[i] == 0ULL) return false;
+        uint32_t cnt[4] = {};
+        uint32_t v = vals[i];
+        for (uint32_t c = 0u; c < kTotalCourts; ++c) { ++cnt[v & 3u]; v >>= 2u; }
+        if (cnt[0] != kCountJ || cnt[1] != kCountQ || cnt[2] != kCountK || cnt[3] != kCountA) return false;
     }
     return true;
 }
