@@ -34,8 +34,17 @@ struct BenchSliceCfg {
     uint32_t t_cut, fast_cutoff, hit_cap, slow_cap;
 };
 
-__device__ __forceinline__ uint32_t ctz64_raw(uint64_t x) { return static_cast<uint32_t>(__ffsll(static_cast<long long>(x))) - 1u; }
-__device__ __forceinline__ uint64_t next_rng64(uint64_t& s) { s ^= s >> 12u; s ^= s << 25u; s ^= s >> 27u; return s * 0x2545F4914F6CDD1DULL; }
+// Branchless 64-bit CTZ via __clz(__brev): returns 0..63, or 64 when x == 0 (safe for lA<=52, p<=4).
+__device__ __forceinline__ uint32_t ctz64_raw(uint64_t x) {
+    const uint32_t lo = static_cast<uint32_t>(x), hi = static_cast<uint32_t>(x >> 32u);
+    return (lo != 0u) ? static_cast<uint32_t>(__clz(__brev(lo)))
+                      : (32u + static_cast<uint32_t>(__clz(__brev(hi))));
+}
+
+__device__ __forceinline__ uint64_t next_rng64(uint64_t& s) {
+    s ^= s >> 12u; s ^= s << 25u; s ^= s >> 27u;
+    return s * 0x2545F4914F6CDD1DULL;
+}
 
 __device__ __forceinline__ void swap_roles(
     uint64_t& mA, uint32_t& vA, uint32_t& lA, uint32_t& vbA,
@@ -44,55 +53,45 @@ __device__ __forceinline__ void swap_roles(
     uint32_t tl = lA; lA = lO; lO = tl; uint32_t tb = vbA; vbA = vbO; vbO = tb;
 }
 
-__device__ __forceinline__ uint32_t move_val2(uint32_t vals, uint32_t rp, uint32_t rq) {
-    if (rp == rq) return vals;
-    const uint64_t v = vals;
-    const uint32_t sp = rp * 2u, sq = rq * 2u;
-    const uint64_t c = (v >> sp) & 3ULL, lo_p = (1ULL << sp) - 1ULL;
-    const uint64_t rem = (v & lo_p) | ((v >> (sp + 2u)) << sp), lo_q = (1ULL << sq) - 1ULL;
-    return static_cast<uint32_t>((rem & lo_q) | (c << sq) | ((rem & ~lo_q) << 2u));
-}
+// CAND1E_PROD_BFLY: branchless exact product-butterfly on Omega = M x V (26/26, 36-,4J,4Q,4K,4A).
+// Every factor is an exact involution/bijection using pairwise-disjoint RNG bits; preserves exact
+// popcount(mask)==16, (mask>>52)==0, exact (4,4,4,4) vals histogram, and unique uniform pi.
+__device__ __forceinline__ void step_markov_deal(uint64_t& mask, uint32_t& vals, uint64_t& rng) {
+    const uint64_t r0 = next_rng64(rng), r1 = next_rng64(rng);
 
-__device__ inline void apply_swap_52_ij(uint64_t& mask, uint32_t& vals, uint32_t i, uint32_t j) {
-    const uint32_t bi = static_cast<uint32_t>((mask >> i) & 1ULL);
-    const uint32_t bj = static_cast<uint32_t>((mask >> j) & 1ULL);
-    if (i == j || (bi | bj) == 0u) return;
-    if ((bi & bj) != 0u) {
-        const uint32_t sa = static_cast<uint32_t>(__popcll(mask & ((1ULL << i) - 1ULL))) * 2u;
-        const uint32_t sb = static_cast<uint32_t>(__popcll(mask & ((1ULL << j) - 1ULL))) * 2u;
-        const uint32_t diff = ((vals >> sa) ^ (vals >> sb)) & 3u;
-        vals ^= (diff << sa) | (diff << sb);
-        return;
-    }
-    const uint32_t src = bi ? i : j, dst = bi ? j : i;
-    const uint32_t rp = static_cast<uint32_t>(__popcll(mask & ((1ULL << src) - 1ULL)));
-    mask ^= (1ULL << src) | (1ULL << dst);
-    const uint32_t rq = static_cast<uint32_t>(__popcll(mask & ((1ULL << dst) - 1ULL)));
-    vals = move_val2(vals, rp, rq);
-}
-
-// Doubly-stochastic Markov step on standard 26/26 deals: zero __fns, zero lmem, exact uniform pi.
-__device__ inline void step_markov_deal(uint64_t& mask, uint32_t& vals, uint64_t& rng) {
-    const uint32_t hrot = static_cast<uint32_t>(next_rng64(rng) >> 32u);
-    const uint32_t s = 1u + (((hrot & 0xFFFFu) * 51u) >> 16u);
+    // Mask M: cyclic rotation s in [1..51] + 26-pair (d=26, d=13, d=1) involutive butterflies.
+    const uint32_t s = 1u + static_cast<uint32_t>(((r0 >> 52u) * 51ULL) >> 12u);
     const uint64_t loM = mask & ((1ULL << s) - 1ULL);
     mask = (mask >> s) | (loM << (52u - s));
-    vals = __funnelshift_r(vals, vals, static_cast<uint32_t>(__popcll(loM)) * 2u);
-    const uint32_t sa = ((hrot >> 16u) & 15u) * 2u, sb = ((hrot >> 20u) & 15u) * 2u;
-    const uint32_t diff = ((vals >> sa) ^ (vals >> sb)) & 3u;
-    vals ^= (diff << sa) | (diff << sb);
-    #pragma unroll 1
-    for (uint32_t k = 0u; k < 2u; ++k) {
-        const uint32_t pk = static_cast<uint32_t>(next_rng64(rng) >> 32u);
-        apply_swap_52_ij(mask, vals, ((pk & 0xFFFFu) * 52u) >> 16u, ((pk >> 16u) * 52u) >> 16u);
-    }
+
+    const uint64_t x26 = (mask ^ (mask >> 26u)) & (r0 & 0x03FFFFFFULL);
+    mask ^= x26 | (x26 << 26u);
+
+    const uint64_t m13 = ((r0 >> 26u) & 0x1FFFULL) | (((r0 >> 39u) & 0x1FFFULL) << 26u);
+    const uint64_t x13 = (mask ^ (mask >> 13u)) & m13;
+    mask ^= x13 | (x13 << 13u);
+
+    const uint64_t x1 = (mask ^ (mask >> 1u)) & (r1 & 0x0005555555555555ULL);
+    mask ^= x1 | (x1 << 1u);
+
+    // Vals V: even 2-bit rotation + 8-pair (d=8, d=1) involutive butterflies (disjoint r1 bits).
+    vals = __funnelshift_r(vals, vals, static_cast<uint32_t>((r1 >> 52u) & 15ULL) * 2u);
+    const uint32_t rv  = static_cast<uint32_t>(r1 >> 1u);
+    const uint32_t pm8 = ((rv & 0x1111u) * 3u) | ((((rv >> 16u) & 0x1111u) * 3u) << 2u);
+    const uint32_t v8  = (vals ^ (vals >> 16u)) & pm8;
+    vals ^= v8 | (v8 << 16u);
+
+    const uint32_t pm1 = (static_cast<uint32_t>(r1 >> 3u) & 0x11111111u) * 3u;
+    const uint32_t v1  = (vals ^ (vals >> 2u)) & pm1;
+    vals ^= v1 | (v1 << 2u);
 }
 
-// When kTrackP1 is true, bit 31 of `turns` tracks active_is_p1 (and p1_won at all 3 exits).
-template <bool kTrackP1>
+// Deferred-turns Stage-1 trick step. When kTrackP1 is true, bit 31 of `turns` tracks active_is_p1.
+template <bool kTrackTurns, bool kTrackP1>
 __device__ __forceinline__ bool step_trick_stage1(
     uint64_t& mA, uint32_t& vA, uint32_t& lA, uint32_t& vbA,
     uint64_t& mO, uint32_t& vO, uint32_t& lO, uint32_t& vbO, uint32_t& turns) {
+    if constexpr (!kTrackTurns && !kTrackP1) (void)turns;
     const uint32_t cA = ctz64_raw(mA), kA = (cA < lA) ? cA : lA;
     const uint32_t cO = ctz64_raw(mO), kO = (cO < lO) ? cO : lO;
     const uint32_t is_gt = static_cast<uint32_t>(kA > kO);
@@ -101,14 +100,17 @@ __device__ __forceinline__ bool step_trick_stage1(
     mO >>= m;      lO -= m;
 
     uint32_t lenC = 2u * m + is_gt;
-    turns += lenC;
     if (is_gt != 0u) { swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO); if constexpr (kTrackP1) turns ^= kP1ActiveBit; }
-    if (lA == 0u) { if constexpr (kTrackP1) turns ^= kP1ActiveBit; return false; }
+    if (lA == 0u) {
+        if constexpr (kTrackTurns) turns += lenC;
+        if constexpr (kTrackP1)    turns ^= kP1ActiveBit;
+        return false;
+    }
 
     const uint32_t v0 = vA & 3u;
     mA >>= 1u; lA -= 1u; vA >>= 2u; vbA -= 2u;
     uint64_t maskC = 1ULL << lenC;
-    lenC += 1u; turns += 1u;
+    lenC += 1u;
     uint32_t valsC = v0, valBitsC = 2u, p = v0 + 1u;
 
     while (true) {
@@ -117,12 +119,13 @@ __device__ __forceinline__ bool step_trick_stage1(
             const uint32_t dv = vO & 3u, step = z + 1u;
             mO >>= step; lO -= step; vO >>= 2u; vbO -= 2u;
             maskC |= (1ULL << (lenC + z));
-            lenC += step; valsC |= (dv << valBitsC); valBitsC += 2u; turns += step;
+            lenC += step; valsC |= (dv << valBitsC); valBitsC += 2u;
             p = dv + 1u;
             swap_roles(mA, vA, lA, vbA, mO, vO, lO, vbO); if constexpr (kTrackP1) turns ^= kP1ActiveBit;
         } else {
-            if (lO < p) { turns += lO; return false; }
-            mO >>= p; lO -= p; lenC += p; turns += p;
+            if (lO < p) { if constexpr (kTrackTurns) turns += lenC + lO; return false; }
+            mO >>= p; lO -= p; lenC += p;
+            if constexpr (kTrackTurns) turns += lenC;
             mA |= (maskC << lA);  lA  += lenC;
             vA |= (valsC << vbA); vbA += valBitsC;
             return true;
@@ -217,7 +220,8 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                     s_oMLo[tid] = mLo; s_oMHi[tid] = mHi; s_oV[tid] = gv;
                     unpack_26_fast(static_cast<uint64_t>(mLo) | (static_cast<uint64_t>(mHi) << 32u),
                                    gv, mA, vA, lA, vbA, mO, vO, lO, vbO);
-                    tricks = 0u; turns = kCollectStats ? kP1ActiveBit : 0u;
+                    tricks = 0u;
+                    if constexpr (kCollectStats) turns = kP1ActiveBit;
                 } else { tricks = kDoneState; }
             }
             const uint32_t take = (k < rrem) ? k : rrem;
@@ -229,10 +233,10 @@ bench_stream_kernel(BenchSliceCfg cfg) {
         if (__all_sync(0xFFFFFFFFu, tricks == kDoneState)) break;
         if (tricks < kNeedState) {
             for (uint32_t q = 0u; q < kBenchQuantum; ++q) {
-                if (!step_trick_stage1<kCollectStats>(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) {
+                if (!step_trick_stage1<kCollectStats, kCollectStats>(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) {
                     if (tricks >= cfg.t_cut) {
                         emit_bench_hit(cfg.d_hits, cfg.d_hit_count, cfg.hit_cap, s_oMLo[tid], s_oMHi[tid],
-                                       s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : turns, 0u);
+                                       s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : 0u, 0u);
                     }
                     tricks = kCollectStats ? (tricks | kNeedState) : kNeedState; break;
                 }
@@ -240,13 +244,13 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                 if (lO == 0u) {
                     if (tricks >= cfg.t_cut) {
                         emit_bench_hit(cfg.d_hits, cfg.d_hit_count, cfg.hit_cap, s_oMLo[tid], s_oMHi[tid],
-                                       s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : turns, 0u);
+                                       s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : 0u, 0u);
                     }
                     tricks = kCollectStats ? (tricks | kNeedState) : kNeedState; break;
                 }
                 if (tricks >= cfg.fast_cutoff) {
                     emit_bench_hit(cfg.d_slow, cfg.d_slow_count, cfg.slow_cap, s_oMLo[tid], s_oMHi[tid],
-                                   s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : turns, kBenchHitFlagSlow);
+                                   s_oV[tid], tricks, kCollectStats ? (turns & kTurnsMask) : 0u, kBenchHitFlagSlow);
                     tricks = kCollectStats ? kInitState : kNeedState; break;
                 }
             }
@@ -281,7 +285,7 @@ bench_verify_kernel(const BenchVerifyCase* __restrict__ d_in,
     unpack_26_fast(d_in[idx].mask, d_in[idx].vals, mA, vA, lA, vbA, mO, vO, lO, vbO);
     uint32_t tricks = 0u, turns = 0u, slow_flag = 0u;
     while (tricks < fast_cutoff) {
-        if (!step_trick_stage1<false>(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) break;
+        if (!step_trick_stage1<true, false>(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) break;
         ++tricks;
         if (lO == 0u) break;
         if (tricks >= fast_cutoff) { slow_flag = 1u; break; }
