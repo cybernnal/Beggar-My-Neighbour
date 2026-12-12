@@ -30,7 +30,9 @@ hunter_ckpt.txt
 hunter_state.bin
 hunter_peaks.txt
 hunter_summary.txt
+hunter_stats.txt
 WORLD_RECORD_CANDIDATE*.txt
+INFINITE_CYCLE_FOUND*.txt
 *_report.txt
 *_peaks.txt
 *_ckpt.txt
