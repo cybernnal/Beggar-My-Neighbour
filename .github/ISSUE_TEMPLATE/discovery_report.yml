@@ -1,0 +1,49 @@
+name: Report World Record, Infinite Cycle, or Fleet Stats
+description: Submit a verified 1,000+ / world-record candidate, a new infinite cycle, or a fleet stats check-in for Hall of Fame credit.
+title: "[Discovery] "
+labels: ["discovery"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for contributing compute to the Beggar-My-Neighbour hunt!
+        All submitted deals are independently re-verified bit-for-bit (`bitboard64` + card-by-card `ref_sim` + 91-bit Brent) and credited in the Hall of Fame.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Report Category
+      options:
+        - World Record (>1,164 tricks or >8,344 turns)
+        - New Infinite Cycle (INFINITE_CYCLE_FOUND.txt)
+        - 1,000+ Elite Peak (WORLD_RECORD_CANDIDATE.txt)
+        - Fleet Summary / Stats Check-In (hunter_summary.txt + hunter_stats.txt)
+    validations:
+      required: true
+
+  - type: input
+    id: credit_handle
+    attributes:
+      label: Contributor Credit Handle (Optional)
+      description: Name or GitHub handle for Hall of Fame / co-discovery attribution (leave blank to stay anonymous).
+      placeholder: "@your-handle"
+    validations:
+      required: false
+
+  - type: textarea
+    id: alert_receipt
+    attributes:
+      label: WORLD_RECORD_CANDIDATE.txt or INFINITE_CYCLE_FOUND.txt (If Applicable)
+      description: Paste the full provenance receipt (includes P1, P2, origin hit, salt, and dual-engine EXACT verification).
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary_and_stats
+    attributes:
+      label: hunter_summary.txt (and optional hunter_stats.txt / hunter_peaks.txt)
+      description: Paste your zero-PII hunter_summary.txt (and hunter_stats.txt for fleet-wide open-science pooling).
+      render: text
+    validations:
+      required: true

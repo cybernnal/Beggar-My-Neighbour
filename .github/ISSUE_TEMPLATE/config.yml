@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download Latest Prebuilt Release (Zero-Install Windows Kits)
+    url: https://github.com/cybernnal/Beggar-My-Neighbour/releases/latest
+    about: Download bmn_hunter_kit.zip (1-click hunter) or bmn_bench_kit.zip (~60s benchmark).
+  - name: Project README & Technical Architecture
+    url: https://github.com/cybernnal/Beggar-My-Neighbour#readme
+    about: Read how the 91-bit bitboard, Q=8 CUDA kernel, S_8 Prev harvester, and safety guards work.

@@ -137,7 +137,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                 }
                 S8BatchStats bs{};
                 uint64_t lm = 0ULL;
-                auto record_cand = [&](const GameState64& cand) {
+                auto record_cand = [&](const GameState64& cand, const GameState64& origin_st, uint32_t origin_t) {
                     VerifiedDeal vd{};
                     if (!verify_elite_deal(cand, vd)) { ++lm; return; }
                     std::lock_guard<std::mutex> ilk(io_mtx);
@@ -159,7 +159,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     }
                     if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
                         write_world_record_alert("WORLD_RECORD_CANDIDATE.txt", ck.worker_id, ck.session_salt,
-                                                 vd, w_now, a_raw_now.load(std::memory_order_relaxed));
+                                                 vd, w_now, a_raw_now.load(std::memory_order_relaxed), &origin_st, origin_t);
                     }
                 };
                 for (size_t i = 0u; i < cnt; ++i) {
@@ -185,11 +185,11 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     const uint32_t bt = hr.best_tricks_res.tricks, bu = hr.best_turns_res.turns;
                     if (bt >= kMinPeakLogTricks || bt >= a_best_t.load(std::memory_order_relaxed) ||
                         hr.best_tricks_res.turns > kWorldRecTurns || hr.best_tricks_res.turns > a_best_turns.load(std::memory_order_relaxed)) {
-                        record_cand(hr.best_tricks_state);
+                        record_cand(hr.best_tricks_state, st, in_t);
                     }
                     if (!states_equal_64(hr.best_turns_state, hr.best_tricks_state) &&
                         (bu > kWorldRecTurns || bu > a_best_turns.load(std::memory_order_relaxed) || hr.best_turns_res.tricks >= kMinPeakLogTricks)) {
-                        record_cand(hr.best_turns_state);
+                        record_cand(hr.best_turns_state, st, in_t);
                     }
                 }
                 a_s8.flush_s8(bs);

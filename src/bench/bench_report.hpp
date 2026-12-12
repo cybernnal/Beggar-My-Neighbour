@@ -215,6 +215,8 @@ inline std::string format_bench_report(const BenchReportData& d) {
         appendf(out, "  Nessler-Eq  : %.2f days solo | %.2f days combined w/ 1.04e15/day reference PC\n",
                 proj.days_solo, proj.days_with_ref);
     }
+    out += "\n[Request Tailored Config / Report]\n"
+           "  Submit this report at: https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose\n";
     return out;
 }
 

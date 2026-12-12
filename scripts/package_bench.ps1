@@ -61,7 +61,9 @@ Quick how-to:
 2. Close any games first (and plug in your charger if you're on a laptop).
 3. Double-click "run_bench.bat" and wait about a minute.
    (If Windows SmartScreen pops up, click "More info" -> "Run anyway".)
-4. Send me the "bmn_bench_report.txt" file it creates in this folder.
+4. Send me the "bmn_bench_report.txt" file it creates in this folder, or
+   submit it for a tailored config at:
+   https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose
 
 Quick reassurance:
 - Nothing gets installed, no admin rights, no registry or leftover files -

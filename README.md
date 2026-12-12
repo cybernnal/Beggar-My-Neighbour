@@ -31,6 +31,22 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 
 ---
 
+## Contributing, Custom Configs & Hall of Fame
+
+Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use our **[GitHub Issue Forms](https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose)**:
+- **Tailored Config:** Run `bmn_bench_kit.zip` (~60s) and paste your zero-PII `bmn_bench_report.txt` to get optimal `--t-cut` / `--threads` settings for your exact GPU+CPU pair.
+- **Report Findings & Claim Credit:** Submit `WORLD_RECORD_CANDIDATE.txt`, `INFINITE_CYCLE_FOUND.txt`, or `hunter_summary.txt` + `hunter_stats.txt` for independent verification, fleet-wide stats pooling, and co-discovery credit in the Hall of Fame below.
+
+### Contributors & Fleet Hall of Fame
+
+| Worker | GPU | Measured Throughput | Verified Best Deal |
+|---|---|---:|---|
+| **`W00`** | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2) |
+| **`W01`** | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
+| **`W02`** | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
+
+---
+
 ## Architecture & Key Optimizations
 
 ### 1. 91-Bit Split Bitboard & Single-Instruction Blank Resolution

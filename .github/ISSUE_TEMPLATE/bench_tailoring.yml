@@ -1,0 +1,39 @@
+name: Request Custom Tailored Config
+description: Paste your zero-PII bmn_bench_report.txt to get optimal --t-cut / --threads settings for your PC.
+title: "[Bench] Custom Config Request - "
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Download `bmn_bench_kit.zip` from [GitHub Releases](https://github.com/cybernnal/Beggar-My-Neighbour/releases/latest), unzip it, close GPU-heavy games, and double-click `run_bench.bat` (~60s).
+        `bmn_bench_report.txt` contains **zero personal info** (no username, hostname, paths, IP, or GPU serials).
+
+  - type: input
+    id: handle
+    attributes:
+      label: Contributor Handle (Optional)
+      description: Optional name/handle for the Fleet Hall of Fame if you join the hunt.
+      placeholder: "@your-handle (or leave blank for anonymous)"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: usage_mode
+    attributes:
+      label: Preferred Hunting Mode
+      options:
+        - Standard overnight / unattended (80C soft / 83-84C hard)
+        - Quiet / bedroom mode (72C soft / 78C hard + 150ms cooldown)
+        - Background while using PC
+    validations:
+      required: true
+
+  - type: textarea
+    id: bench_report
+    attributes:
+      label: Paste bmn_bench_report.txt
+      description: Copy the full contents of bmn_bench_report.txt here.
+      render: text
+    validations:
+      required: true

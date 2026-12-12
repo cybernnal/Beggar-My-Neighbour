@@ -115,6 +115,8 @@ What to send me when you stop (even if no new record!):
 - "bmn_bench_report.txt" (once after your very first run, if it exists)
 - "WORLD_RECORD_CANDIDATE.txt" (ONLY if it appears - 1,000+ or new record!)
 - "INFINITE_CYCLE_FOUND.txt" (ONLY if it appears - rare infinite cycle!)
+Submit results, request tailored configs, or claim Hall of Fame credit at:
+  https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose
 
 Keep these in your folder (no need to send - used to resume next time):
 - hunter_ckpt.txt, hunter_state.bin, hunter_config.txt

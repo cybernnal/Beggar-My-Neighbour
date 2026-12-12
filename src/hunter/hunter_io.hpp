@@ -25,6 +25,8 @@ inline constexpr uint32_t kMinPeakLogTricks = 900u;
 inline constexpr uint32_t kAlertTricks      = 1000u;
 inline constexpr uint32_t kWorldRecTricks   = 1164u;
 inline constexpr uint32_t kWorldRecTurns    = 8344u;
+inline constexpr const char* kRepoUrl       = "https://github.com/cybernnal/Beggar-My-Neighbour";
+inline constexpr const char* kIssueUrl      = "https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose";
 
 struct StayAwakeGuard {
     StayAwakeGuard()  { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); }
@@ -145,32 +147,39 @@ inline bool append_hunter_peak(const char* path, const std::string& worker_id, u
 }
 
 inline bool write_world_record_alert(const char* path, const std::string& worker_id, uint64_t salt,
-                                     const VerifiedDeal& vd, double wall_sec, uint64_t raw_evals) {
+                                     const VerifiedDeal& vd, double wall_sec, uint64_t raw_evals,
+                                     const GameState64* origin_hit = nullptr, uint32_t origin_tricks = 0u) {
     if (!vd.ok) return false;
     const bool beats_wr = (vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns);
     const char* banner  = beats_wr ? "!!! WORLD RECORD CANDIDATE (BEATS 1,164 / 8,344) !!!"
                                    : "!!! 1,000+ TRICK ELITE CANDIDATE FOUND !!!";
+    std::string orig_line;
+    if (origin_hit != nullptr) {
+        std::string op1, op2;
+        bench::format_deal_strings(canonicalize_starter_p1(*origin_hit), op1, op2);
+        const uint32_t s8_dt = (vd.tricks >= origin_tricks) ? (vd.tricks - origin_tricks) : 0u;
+        bench::appendf(orig_line, "gpu_origin_tricks=%u prev_climb_dt=+%u origin_p1=%s origin_p2=%s\n",
+                       origin_tricks, s8_dt, op1.c_str(), op2.c_str());
+    }
     std::printf("\n======================================================================\n"
-                "  %s\n  Verified EXACT: %u tricks / %u turns (winner=%u)\n"
-                "  P1=%s\n  P2=%s\n  Saved to %s\n"
+                "  %s\n  Verified EXACT: %u tricks / %u turns (winner=%u)\n  P1=%s\n  P2=%s\n%s  Saved to %s\n"
                 "======================================================================\n\n",
                 banner, vd.tricks, vd.turns, static_cast<unsigned>(vd.winner),
-                vd.p1.c_str(), vd.p2.c_str(), path);
+                vd.p1.c_str(), vd.p2.c_str(), orig_line.c_str(), path);
     std::fflush(stdout);
-
     std::ofstream ofs(path, std::ios::app);
     if (!ofs) return false;
-    char buf[768];
+    char buf[1024];
     std::snprintf(buf, sizeof(buf),
                   "======================================================================\n%s\n"
                   "worker=%s salt=%016llx verify=EXACT status=FINITE split=26/26 hist=36,4,4,4,4\n"
-                  "tricks=%u turns=%u winner=%u wall_s=%.1f raw_evals=%llu\nP1=%s\nP2=%s\n"
-                  "======================================================================\n",
+                  "tricks=%u turns=%u winner=%u wall_s=%.1f raw_evals=%llu\nP1=%s\nP2=%s\n%s"
+                  "tool=%s report=%s\n======================================================================\n",
                   banner, sanitize_worker_id(worker_id).c_str(), static_cast<unsigned long long>(salt),
                   vd.tricks, vd.turns, static_cast<unsigned>(vd.winner), wall_sec,
-                  static_cast<unsigned long long>(raw_evals), vd.p1.c_str(), vd.p2.c_str());
-    ofs << buf;
-    ofs.flush();
+                  static_cast<unsigned long long>(raw_evals), vd.p1.c_str(), vd.p2.c_str(),
+                  orig_line.c_str(), kRepoUrl, kIssueUrl);
+    ofs << buf; ofs.flush();
     return ofs.good();
 }
 
@@ -185,8 +194,7 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
         std::vector<Card> c1(kHandSize), c2(kHandSize);
         decode_pile_64(Pile64{st.mask[0], st.vals[0], st.len[0], st.valBits[0]}, c1.data());
         decode_pile_64(Pile64{st.mask[1], st.vals[1], st.len[1], st.valBits[1]}, c2.data());
-        p1 = cards_to_string(c1);
-        p2 = cards_to_string(c2);
+        p1 = cards_to_string(c1); p2 = cards_to_string(c2);
         valid_deck = validate_standard_deal(c1, c2, true);
         if (valid_deck) {
             const GameResult rref = simulate_game_ref(c1, c2, 0u, T_max, bench::kBenchFastCutoff);
@@ -198,30 +206,23 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
     const char* status_s = is_cyc ? "INFINITE_CYCLE" : "TRUNCATED_TMAX";
     const char* banner   = is_cyc ? "[!!! INFINITE CYCLE FOUND !!!]" : "[!!! TRUNCATED_TMAX ANOMALY !!!]";
     const char* match_s  = exact ? "EXACT" : "MISMATCH";
-
     std::printf("\n======================================================================\n"
-                "  %s\n  status=%s period=%u tricks=%u turns=%u engine_match=%s\n"
-                "  P1=%s\n  P2=%s\n  Saved to %s\n"
+                "  %s\n  status=%s period=%u tricks=%u turns=%u engine_match=%s\n  P1=%s\n  P2=%s\n  Saved to %s\n"
                 "======================================================================\n\n",
-                banner, status_s, gr.cycle_period, gr.tricks, gr.turns, match_s,
-                p1.c_str(), p2.c_str(), filename);
+                banner, status_s, gr.cycle_period, gr.tricks, gr.turns, match_s, p1.c_str(), p2.c_str(), filename);
     std::fflush(stdout);
-
     std::ofstream ofs(filename, std::ios::app);
     if (!ofs) return false;
-    char buf[768];
+    char buf[1024];
     std::snprintf(buf, sizeof(buf),
                   "======================================================================\n%s\n"
                   "status=%s period=%u tricks=%u turns=%u worker=%s salt=%016llx "
                   "wall_s=%.1f raw=%llu temp_c=%u power_w=%.1f valid_deck=%d engine_match=%s\n"
-                  "P1=%s\nP2=%s\n"
-                  "======================================================================\n",
-                  banner, status_s, gr.cycle_period, gr.tricks, gr.turns,
-                  sanitize_worker_id(worker_id).c_str(), static_cast<unsigned long long>(salt),
-                  wall_s, static_cast<unsigned long long>(raw_evals), temp_c, power_w,
-                  valid_deck ? 1 : 0, match_s, p1.c_str(), p2.c_str());
-    ofs << buf;
-    ofs.flush();
+                  "P1=%s\nP2=%s\ntool=%s report=%s\n======================================================================\n",
+                  banner, status_s, gr.cycle_period, gr.tricks, gr.turns, sanitize_worker_id(worker_id).c_str(),
+                  static_cast<unsigned long long>(salt), wall_s, static_cast<unsigned long long>(raw_evals),
+                  temp_c, power_w, valid_deck ? 1 : 0, match_s, p1.c_str(), p2.c_str(), kRepoUrl, kIssueUrl);
+    ofs << buf; ofs.flush();
     return ofs.good();
 }
 
@@ -283,7 +284,8 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, c
                    static_cast<unsigned long long>(stats.s8.ge[2]), static_cast<unsigned long long>(stats.s8.ge[3]),
                    static_cast<unsigned long long>(stats.s8.ge[4]), static_cast<unsigned long long>(stats.s8.ge[5]),
                    static_cast<unsigned long long>(stats.s8.ge[6]), static_cast<unsigned long long>(stats.s8.ge[7]));
-    bench::appendf(out, "Best: %u tricks / %u turns | P1=%s P2=%s\n```\n",
+    bench::appendf(out, "Best: %u tricks / %u turns | P1=%s P2=%s\n"
+                        "Tool: github.com/cybernnal/Beggar-My-Neighbour (Report WRs/loops/stats via Issues)\n```\n",
                    ck.best_tricks, ck.best_turns, best_p1, best_p2);
     return atomic_write_text(path, out);
 }
