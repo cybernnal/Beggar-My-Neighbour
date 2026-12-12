@@ -15,7 +15,7 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `31.84T` raw GPU evals / `953.8T` effective games over `20.13h` at `~460 M/s`; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
+*(Zero Nessler seeding; `W00` at `48.38T` raw GPU evals / `1.45e15` effective games over `30.13h` at `~460 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
@@ -26,14 +26,14 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 | **948** | 6,791 | P1 | `----K-A---JK----K-Q-QJ-J--` | `-----AQQ---K---A--------JA` |
 | **946** | 6,791 | P1 | `--K----JQ-Q-----------A--K` | `--J-K-QA--J-A-J-A-----K--Q` |
 
-- **Empirical full-deck stats (`800.7B` exact sampled games):** mean = **`34.4858`** tricks / **`254.6969`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `49.999%` across `3.72B` `>= 260`-trick tails); exponential tail decay $\hat{\lambda} = 0.034840$.
-- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `7,559,324 / 317,517 / 12,371 / 455 / 19 / 2`.
+- **Empirical full-deck stats (`1.305T` exact sampled games):** mean = **`34.4859`** tricks / **`254.6972`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `49.999%` across `6.07B` `>= 260`-trick tails); exponential tail decay $\hat{\lambda} = 0.034841$.
+- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `12,438,466 / 522,417 / 20,282 / 732 / 27 / 2`.
 
 ---
 
 ## Contributing, Custom Configs & Hall of Fame
 
-Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use our **[GitHub Issue Forms](https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose)**:
+Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[GitHub Issue Forms](https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose)**:
 - **Tailored Config:** Run `bmn_bench_kit.zip` (~60s) and paste your zero-PII `bmn_bench_report.txt` to get optimal `--t-cut` / `--threads` settings for your exact GPU+CPU pair.
 - **Report Findings & Claim Credit:** Submit `WORLD_RECORD_CANDIDATE.txt`, `INFINITE_CYCLE_FOUND.txt`, or `hunter_summary.txt` + `hunter_stats.txt` for independent verification, fleet-wide stats pooling, and co-discovery credit in the Hall of Fame below.
 
@@ -80,6 +80,21 @@ Whenever the GPU discovers a finite deal with $T \ge T_{\text{cut}}$ (e.g. `260`
 - **Zero-overlap offline seeding & atomic resume:** Universal kits ship `worker_id=AUTO` and auto-assign a stable random `W_XXXXXX` ID on first run, mixed with a 64-bit OS-entropy `session_salt` via domain-separated `SplitMix64`. Atomic `.tmp` + `MoveFileExA` checkpoints (`hunter_ckpt.txt` + checksummed `BMNS v1` `hunter_state.bin` + `hunter_stats.txt`) resume seamlessly across restarts.
 - **0-risk GPU safety:** Zero `nvmlDeviceSet*` calls (`~13 MiB` VRAM), mandatory live NVML thermal sensor, pre-launch `< 78°C` check, VBIOS-aware soft/hard caps (`<= 80°C`/`84°C` desktop, `83°C` laptop, `72°C`/`78°C` `--quiet` mode, `slowdown - 6°C`), immediate abort on `HwThermal`/`HwPowerBrake` or laptop AC unplug, `< 900 ms` WDDM TDR halving, and `CTRL_CLOSE_EVENT` graceful checkpointing.
 - **3-layer verification:** Startup GPU-vs-CPU self-test (`Nessler 1,164/8,344`, `Casella p=62`, `1,000` random deals), inline dual-engine verification (`bitboard64` + `ref_sim`) on every logged peak / `WORLD_RECORD_CANDIDATE.txt` / `INFINITE_CYCLE_FOUND.txt`, and standalone `bmn_final_verify.exe`.
+
+---
+
+## Approaches Tested & Ruled Out
+
+Before converging on uniform `Q=8` GPU streaming + `S_8` `Prev` harvesting, six alternative search strategies were implemented and benchmarked (archived under `src/research/`):
+
+| Approach Tested | Scale Measured | Why It Was Ruled Out |
+|---|---|---|
+| **Modular `J-`/`Q--`/`K---`/`A----` fuses & `L_B=6..12` P2 buffers** | `183.37B` evals | Subcritical `p_clean <= 0.029` collapses multi-pass yield (`<= 10^-90`); extended P2 buffers hit `0 / 10,000` (`p_clean = 0`). |
+| **Forward SA/GA, Distance-2/3 Swaps & Record Mutation** | `~91B` evals (peaked `771`) | 52 cards scramble within `8–10` tricks -> zero gradient (`Nessler 1,164` 1-swaps average `34.4` tricks vs `34.5` random; `0 / 2,688 >= 260`). |
+| **Late/Mid-Game `Prev` Beam & Side-Branch Sweeps** | `259.7M` `Prev` nodes (`232` endings); `109` `800+` peaks | Ending beam topped at `770`; lower `k=17..L` side-branches average `3.09` nodes (`0 / 109` peaks improved). |
+| **Terminal-Space Evolution $H(y)$** | `540` safe terminal swaps | `0 / 540` swaps kept $H \ge 300$; `100×–650×` slower than feeding `T >= 260` GPU tails into `S_8` `Prev`. |
+| **Biased Court-Spacing & Limit-Cycle Perturbation** | `41,664` Casella 1-swaps; `40k` biased deals | Casella perturbations averaged `22.65` tricks (max `247`); spacing/balance constraints gave $\Delta\lambda = 0$. |
+| **Lowering `T_cut` (`260 -> 160`) or 32 GB Dedup Cache** | Empirical survival curve | CPU hit rate doubles every `-20` tricks ($e^{0.0347\Delta T}$) for only `~+2%` $G$; daily spine collisions `< 0.0001%` (cache misses slow CPU). |
 
 ---
 
