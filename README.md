@@ -15,19 +15,19 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `48.38T` raw GPU evals / `1.45e15` effective games over `30.13h` at `~460 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
+*(Zero Nessler seeding; `W00` at `61.00T` raw GPU evals / `1.83e15` effective games over `38.09h` at `~460 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
 | **1,098** | **7,972** | P2 | `--J---QJ-Q--K--K-----A-K--` | `--------Q--A----A-Q-AJ-J-K` |
+| **1,064** | 7,615 | P2 | `--K--Q-A----------JA--K--J` | `-----QKAJJQA-----K--Q-----` |
 | **1,003** | 7,157 | P1 | `-A--KK----Q--Q--KQJ--A--QJ` | `--------AJ-K-------JA-----` |
+| **978** | 6,944 | P2 | `-----QJ--K--------Q-J--Q-J` | `---K--K-A-K-A--AJQ----A---` |
 | **953** | 6,799 | P2 | `-AQ-AJ--K----J----K------J` | `Q-A--A---K----------JQK-Q-` |
 | **953** | 6,629 | P2 | `-QA----K-A-JKQ-K----AJQ---` | `----------J--A--------J-QK` |
-| **948** | 6,791 | P1 | `----K-A---JK----K-Q-QJ-J--` | `-----AQQ---K---A--------JA` |
-| **946** | 6,791 | P1 | `--K----JQ-Q-----------A--K` | `--J-K-QA--J-A-J-A-----K--Q` |
 
-- **Empirical full-deck stats (`1.305T` exact sampled games):** mean = **`34.4859`** tricks / **`254.6972`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `49.999%` across `6.07B` `>= 260`-trick tails); exponential tail decay $\hat{\lambda} = 0.034841$.
-- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `12,438,466 / 522,417 / 20,282 / 732 / 27 / 2`.
+- **Empirical full-deck stats (`1.713T` exact sampled games):** mean = **`34.4858`** tricks / **`254.6971`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `49.999%` across `7.96B` `>= 260`-trick tails); exponential tail decay $\hat{\lambda} = 0.034841$.
+- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `16,162,293 / 678,901 / 26,374 / 967 / 34 / 3`.
 
 ---
 
@@ -41,7 +41,7 @@ Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[G
 
 | Worker | GPU | Measured Throughput | Verified Best Deal |
 |---|---|---:|---|
-| **`W00`** | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2) |
+| **`W00`** | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2; `3` deals `>= 1,000`) |
 | **`W01`** | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
 | **`W02`** | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
 
