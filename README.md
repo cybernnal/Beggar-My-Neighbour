@@ -39,11 +39,11 @@ Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[G
 
 ### Contributors & Fleet Hall of Fame
 
-| Worker | GPU | Measured Throughput | Verified Best Deal |
-|---|---|---:|---|
-| **`W00`** | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2; `3` deals `>= 1,000`) |
-| **`W01`** | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
-| **`W02`** | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
+| Worker | Contributor | GPU | Measured Throughput | Verified Best Deal |
+|---|---|---|---:|---|
+| **`W00`** | Tom Billard | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2; `3` deals `>= 1,000`) |
+| **`W01`** | Anonymous | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
+| **`W02`** | Anonymous | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
 
 ---
 
