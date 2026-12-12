@@ -4,8 +4,18 @@ A bit-exact, high-throughput **C++17 + CUDA C++** search engine targeting the 52
 
 ---
 
+## Download Prebuilt Release (No Build Required)
+
+Download the latest zero-install Windows kits directly from **[GitHub Releases](https://github.com/cybernnal/Beggar-My-Neighbour/releases/latest)**:
+
+- **`bmn_hunter_kit.zip`** (~313 KB) — 1-click portable world-record hunter (`start_hunter.bat` / `start_quiet.bat`). Auto-assigns a unique `W_XXXXXX` worker ID, runs a ~25s calibration once on first launch, saves atomic auto-resume checkpoints, and logs verified `900+` deals (`hunter_peaks.txt`), `WORLD_RECORD_CANDIDATE.txt` (`1,000+` / `> 1,164` tricks / `> 8,344` cards), and `INFINITE_CYCLE_FOUND.txt`.
+- **`bmn_bench_kit.zip`** (~285 KB) — Standalone ~60s GPU+CPU hardware benchmark (`run_bench.bat`) that generates a zero-PII `bmn_bench_report.txt`.
+- **Requirements:** Windows 10/11 64-bit, NVIDIA RTX GPU (SM 7.5+ / Turing 20xx–Blackwell 50xx), NVIDIA Driver R580+. **Zero CUDA Toolkit, VC++ Redistributable, or admin rights needed** (statically linked `/MT` + `cudart_static`; PE imports `KERNEL32.dll` only).
+
+---
+
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `31.84T` raw GPU evals / `953.8T` effective games over `20.13h` at `~460 M/s`; independently verified `EXACT` via `bitboard64` + naive `std::deque` `ref_sim` + 91-bit Brent)*
+*(Zero Nessler seeding; `W00` at `31.84T` raw GPU evals / `953.8T` effective games over `20.13h` at `~460 M/s`; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
