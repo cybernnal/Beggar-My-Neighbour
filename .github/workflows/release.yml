@@ -62,6 +62,7 @@ jobs:
                 if ($p -and -not $oldSet.ContainsKey($p.TrimEnd('\').ToUpperInvariant())) { $newPaths += $p }
               }
               if ($newPaths.Count -gt 0) {
+                [array]::Reverse($newPaths)
                 $newPaths | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
               }
             } elseif (-not $before.ContainsKey($ku) -or $before[$ku] -ne $v) {
@@ -80,6 +81,8 @@ jobs:
             } else { choco install ninja -y --no-progress }
           }
           cmake -S . -B build/release -G Ninja `
+            -DCMAKE_C_COMPILER=cl.exe `
+            -DCMAKE_CXX_COMPILER=cl.exe `
             -DCMAKE_BUILD_TYPE=Release `
             -DBMN_BUILD_RESEARCH=OFF
 
