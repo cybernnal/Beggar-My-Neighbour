@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     name: Build & Verify (Windows x64 + CUDA)
-    runs-on: windows-latest
+    runs-on: windows-2022
     outputs:
       unsigned-artifact-id: ${{ steps.upload-exes.outputs.artifact-id }}
 
@@ -25,10 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install CUDA Toolkit 13.0.1
+      - name: Install CUDA Toolkit 13.3.1
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '13.0.1'
+          cuda: '13.3.1'
           use-github-cache: 'false'
           use-local-cache: 'false'
 
