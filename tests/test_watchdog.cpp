@@ -45,10 +45,22 @@ void test_pinned_and_ram_guard() {
     expect(!evaluate_pinned_guard(limits::kMaxPinnedHostBytes, 1ULL).ok,
            "Pinned over 512 MiB should fail");
 
-    expect(evaluate_ram_guard(limits::kMaxHostRamBytes, 32ULL * 1024ULL * 1024ULL * 1024ULL).ok,
-           "RAM exact 20.0 GiB should pass");
-    expect(!evaluate_ram_guard(limits::kMaxHostRamBytes + 1ULL, 32ULL * 1024ULL * 1024ULL * 1024ULL).ok,
-           "RAM over 20.0 GiB should fail");
+    constexpr uint64_t kGiB = 1024ULL * 1024ULL * 1024ULL;
+    expect(evaluate_ram_guard(limits::kMaxHostRamBytes, 32ULL * kGiB).ok,
+           "RAM exact 8.0 GiB on 32 GiB should pass");
+    expect(!evaluate_ram_guard(limits::kMaxHostRamBytes + 1ULL, 32ULL * kGiB).ok,
+           "RAM over 8.0 GiB on 32 GiB should fail");
+
+    constexpr uint64_t k7GiB = 7ULL * kGiB;
+    constexpr uint64_t k7GiBCap = (k7GiB * 3ULL) / 4ULL;
+    expect(evaluate_ram_guard(100ULL * 1024ULL * 1024ULL, k7GiB).ok,
+           "RAM 100 MiB on 7 GiB VM should pass");
+    expect(evaluate_ram_guard(k7GiBCap, k7GiB).ok,
+           "RAM exact 75% cap on 7 GiB VM should pass");
+    expect(!evaluate_ram_guard(k7GiBCap + 1ULL, k7GiB).ok,
+           "RAM over 75% cap on 7 GiB VM should fail");
+    expect(!evaluate_ram_guard(100ULL * 1024ULL * 1024ULL, limits::kMinHostRamBytes - 1ULL).ok,
+           "System physical RAM below 4.0 GiB should fail");
 }
 
 void test_disk_guard() {

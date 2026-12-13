@@ -140,7 +140,8 @@ namespace limits {
 inline constexpr uint64_t kMaxVramBytes       = 6979321856ULL;  // 6.5 GiB
 inline constexpr uint64_t kMinFreeVramBytes   = 734003200ULL;   // 700 MiB
 inline constexpr uint64_t kMaxPinnedHostBytes = 536870912ULL;   // 512 MiB
-inline constexpr uint64_t kMaxHostRamBytes    = 21474836480ULL; // 20.0 GiB
+inline constexpr uint64_t kMaxHostRamBytes    = 8589934592ULL;  // 8.0 GiB
+inline constexpr uint64_t kMinHostRamBytes    = 4294967296ULL;  // 4.0 GiB
 inline constexpr uint64_t kMinFreeDiskBytes   = 28000000000ULL; // 28 GB
 inline constexpr uint64_t kMaxBmnDiskBytes    = 25000000000ULL; // 25 GB
 

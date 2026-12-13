@@ -35,14 +35,16 @@ GuardCheckResult evaluate_pinned_guard(uint64_t tracked_bytes, uint64_t request_
     return {true, "Pinned host memory within 512 MiB cap"};
 }
 
+static uint64_t effective_ram_cap(uint64_t total_phys_bytes) {
+    return (total_phys_bytes >= limits::kMaxHostRamBytes) ? limits::kMaxHostRamBytes : (total_phys_bytes * 3ULL) / 4ULL;
+}
+
 GuardCheckResult evaluate_ram_guard(uint64_t current_usage_bytes, uint64_t total_phys_bytes) {
-    if (current_usage_bytes > limits::kMaxHostRamBytes) {
-        return {false, "Host RAM working set exceeded 20.0 GiB cap"};
+    if (total_phys_bytes < limits::kMinHostRamBytes) return {false, "System physical RAM below 4.0 GiB minimum"};
+    if (current_usage_bytes > effective_ram_cap(total_phys_bytes)) {
+        return {false, "Host RAM working set exceeded effective 8.0 GiB cap"};
     }
-    if (total_phys_bytes < limits::kMaxHostRamBytes) {
-        return {false, "System physical RAM below 20.0 GiB"};
-    }
-    return {true, "Host RAM within 20.0 GiB cap"};
+    return {true, "Host RAM within 8.0 GiB cap"};
 }
 
 GuardCheckResult evaluate_disk_guard(uint64_t free_disk_bytes,
@@ -134,11 +136,17 @@ GuardCheckResult Watchdog::select_rtx4060_device() {
 GuardCheckResult Watchdog::enforce_host_ram_cap() {
     if (auto r = check_host_ram_usage(); !r.ok) return r;
 
+    MEMORYSTATUSEX mem{};
+    mem.dwLength = sizeof(mem);
+    const uint64_t eff_cap = effective_ram_cap(
+        GlobalMemoryStatusEx(&mem) ? static_cast<uint64_t>(mem.ullTotalPhys)
+                                   : limits::kMaxHostRamBytes);
+
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     if (job != nullptr) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-        info.ProcessMemoryLimit = static_cast<SIZE_T>(limits::kMaxHostRamBytes);
+        info.ProcessMemoryLimit = static_cast<SIZE_T>(eff_cap);
         if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info)) &&
             AssignProcessToJobObject(job, GetCurrentProcess())) {
             job_handle_ = job;
@@ -148,9 +156,9 @@ GuardCheckResult Watchdog::enforce_host_ram_cap() {
     }
     SetProcessWorkingSetSizeEx(GetCurrentProcess(),
                                static_cast<SIZE_T>(64ULL * 1024ULL * 1024ULL),
-                               static_cast<SIZE_T>(limits::kMaxHostRamBytes),
+                               static_cast<SIZE_T>(eff_cap),
                                QUOTA_LIMITS_HARDWS_MAX_DISABLE);
-    return {true, "Host RAM 20.0 GiB guardrail armed"};
+    return {true, "Host RAM 8.0 GiB guardrail armed"};
 }
 
 GuardCheckResult Watchdog::check_host_ram_usage() const {
