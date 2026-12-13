@@ -126,10 +126,11 @@ void test_live_watchdog() {
     wd.set_cpu_temp_provider(nullptr);
 }
 
-void test_zstd_atomic_io() {
+void test_zstd_atomic_io(bool skip_gpu) {
     using namespace bmn;
     namespace fs = std::filesystem;
-    const fs::path tmp_path = fs::temp_directory_path() / "bmn_test_zstd_io.zst";
+    const fs::path tmp_path =
+        (skip_gpu ? fs::current_path() : fs::temp_directory_path()) / "bmn_test_zstd_io.zst";
 
     // Build repetitive structured payload (simulating catalog records).
     std::vector<uint8_t> payload(65536u);
@@ -138,12 +139,23 @@ void test_zstd_atomic_io() {
     }
 
     Watchdog wd;
-    auto wr = write_zstd_atomic(tmp_path, payload.data(), payload.size(), 4, &wd);
+    Watchdog* io_wd = &wd;
+    if (skip_gpu) {
+        std::error_code sp_ec;
+        const auto sp = fs::space(tmp_path.parent_path(), sp_ec);
+        if (!sp_ec && sp.available < limits::kMinFreeDiskBytes) {
+            io_wd = nullptr;
+        }
+    }
+
+    auto wr = write_zstd_atomic(tmp_path, payload.data(), payload.size(), 4, io_wd);
     expect(wr.ok, "write_zstd_atomic level 4 should succeed");
     expect(wr.bytes_on_disk > 0 && wr.bytes_on_disk < payload.size(),
            "zstd level 4 should compress structured payload");
-    expect(wd.tracked_disk_bytes() == wr.bytes_on_disk,
-           "Watchdog should track compressed bytes written");
+    if (io_wd != nullptr) {
+        expect(wd.tracked_disk_bytes() == wr.bytes_on_disk,
+               "Watchdog should track compressed bytes written");
+    }
 
     std::vector<uint8_t> decoded;
     auto rd = read_zstd_file(tmp_path, decoded);
@@ -153,7 +165,7 @@ void test_zstd_atomic_io() {
            "zstd round-trip must be bit-exact");
 
     // Atomic overwrite with empty payload.
-    auto wr_empty = write_zstd_atomic(tmp_path, nullptr, 0, 3, &wd);
+    auto wr_empty = write_zstd_atomic(tmp_path, nullptr, 0, 3, io_wd);
     expect(wr_empty.ok, "write_zstd_atomic empty payload overwrite should succeed");
     decoded.assign(10, 0xAA);
     auto rd_empty = read_zstd_file(tmp_path, decoded);
@@ -186,7 +198,7 @@ int main(int argc, char** argv) {
     if (!skip_gpu) {
         test_live_watchdog();
     }
-    test_zstd_atomic_io();
+    test_zstd_atomic_io(skip_gpu);
 
     if (g_failures == 0) {
         std::printf("[TEST_WATCHDOG] ALL TESTS PASSED%s.\n", skip_gpu ? " (--no-gpu)" : "");
