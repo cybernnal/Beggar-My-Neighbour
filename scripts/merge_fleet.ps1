@@ -16,8 +16,13 @@ $RootFull   = Resolve-RepoPath $RootDir
 $VerifyFull = Resolve-RepoPath $VerifyExe
 
 if (-not (Test-Path $RootFull)) {
-    Write-Host "[FLEET] Directory not found: $RootFull (create it and drop friends' hunter_summary.txt / hunter_stats.txt / hunter_peaks.txt inside)."
+    Write-Host "[FLEET] Directory not found: $RootFull (create it and drop friends' reports/ folders or hunter_summary.txt / hunter_stats.txt / hunter_peaks.txt inside)."
     exit 0
+}
+
+function Get-FallbackWorkerId($fi) {
+    if ($fi.Directory.Name -ieq "reports" -and $fi.Directory.Parent) { return $fi.Directory.Parent.Name }
+    return $fi.Directory.Name
 }
 
 $summaries = Get-ChildItem -Path $RootFull -Recurse -Filter "hunter_summary.txt" -File -ErrorAction SilentlyContinue
@@ -27,7 +32,7 @@ $peakFiles = Get-ChildItem -Path $RootFull -Recurse -Filter "hunter_peaks.txt" -
 $workerMap = @{}
 foreach ($sf in $summaries) {
     $txt = Get-Content -Path $sf.FullName -Raw
-    $wid = if ($txt -match 'worker_id=([^\s,|]+)') { $Matches[1] } else { $sf.Directory.Name }
+    $wid = if ($txt -match 'worker_id=([^\s,|]+)') { $Matches[1] } else { Get-FallbackWorkerId $sf }
     $hrs = if ($txt -match '(?:hours|total_hours)=([0-9.eE+-]+)') { [double]$Matches[1] } else { 0.0 }
     $raw = if ($txt -match '(?:raw_evals|total_raw)=([0-9.eE+-]+)') { [double]$Matches[1] } else { 0.0 }
     $eff = if ($txt -match '(?:eff_evals|total_eff)=([0-9.eE+-]+)') { [double]$Matches[1] } else { 0.0 }
@@ -49,7 +54,7 @@ foreach ($stf in $statFiles) {
     foreach ($ln in (Get-Content -Path $stf.FullName)) {
         if ($ln -match '^\s*([A-Za-z0-9_]+)\s*=\s*([^\s#]+)') { $kv[$Matches[1]] = $Matches[2] }
     }
-    $wid = if ($kv.ContainsKey("worker_id")) { $kv["worker_id"] } else { $stf.Directory.Name }
+    $wid = if ($kv.ContainsKey("worker_id")) { $kv["worker_id"] } else { Get-FallbackWorkerId $stf }
     $fg = if ($kv.ContainsKey("gpu_finite_games")) { [double]$kv["gpu_finite_games"] } else { 0.0 }
     if (-not $statsMap.ContainsKey($wid) -or $fg -gt $statsMap[$wid].fg) {
         $statsMap[$wid] = @{ fg = $fg; kv = $kv }
@@ -83,7 +88,7 @@ foreach ($entry in $statsMap.Values) {
 
 $dealMap = @{}
 foreach ($pf in $peakFiles) {
-    $fallbackWid = $pf.Directory.Name
+    $fallbackWid = Get-FallbackWorkerId $pf
     foreach ($ln in (Get-Content -Path $pf.FullName)) {
         $t = $ln.Trim()
         if ($t.Length -eq 0 -or $t.StartsWith("#")) { continue }

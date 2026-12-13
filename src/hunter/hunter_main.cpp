@@ -86,7 +86,7 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
     rep.self_test = bmn::bench::run_stage1_selftest();
     if (!rep.self_test.passed) {
         err = rep.self_test.note.empty() ? "Stage 1 bit-exact self-test failed" : rep.self_test.note;
-        bmn::bench::write_bench_report("bmn_bench_report.txt", bmn::bench::format_bench_report(rep));
+        bmn::bench::write_bench_report(kBenchReportPath, bmn::bench::format_bench_report(rep));
         return false;
     }
 
@@ -123,7 +123,7 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
     }
     if (rep.gpu_soak.hard_abort || rep.gpu_soak.raw_mps <= 0.0) {
         err = rep.gpu_soak.note.empty() ? "Calibration GPU soak aborted" : rep.gpu_soak.note;
-        bmn::bench::write_bench_report("bmn_bench_report.txt", bmn::bench::format_bench_report(rep));
+        bmn::bench::write_bench_report(kBenchReportPath, bmn::bench::format_bench_report(rep));
         return false;
     }
 
@@ -167,9 +167,9 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
 
     rep.proj_raw = bmn::bench::compute_projection(sys.is_desktop, rep.gpu_soak.raw_mps, rep.cpu_bench.rec_deals_s, cfg.t_cut);
     rep.proj_raw.cpu_util_target = u;
-    bmn::bench::write_bench_report("bmn_bench_report.txt", bmn::bench::format_bench_report(rep));
-    std::printf("[Calibration] Done! Saved hunter_config.txt (t_cut=%u, threads=%u, smt=%d, raw=%.1f M/s, eff=%.2fe15/day)\n",
-                cfg.t_cut, cfg.threads, cfg.use_smt ? 1 : 0, rep.gpu_soak.raw_mps, rep.proj_raw.eff_per_day / 1.0e15);
+    bmn::bench::write_bench_report(kBenchReportPath, bmn::bench::format_bench_report(rep));
+    std::printf("[Calibration] Done! Saved hunter_config.txt & %s (t_cut=%u, threads=%u, smt=%d, raw=%.1f M/s, eff=%.2fe15/day)\n",
+                kBenchReportPath, cfg.t_cut, cfg.threads, cfg.use_smt ? 1 : 0, rep.gpu_soak.raw_mps, rep.proj_raw.eff_per_day / 1.0e15);
     std::fflush(stdout);
     return true;
 }

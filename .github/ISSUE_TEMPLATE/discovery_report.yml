@@ -7,6 +7,7 @@ body:
     attributes:
       value: |
         Thank you for contributing compute to the Beggar-My-Neighbour hunt!
+        All sharable zero-PII reports are written to your `reports/` folder (you can zip `reports/` or paste individual files below).
         All submitted deals are independently re-verified bit-for-bit (`bitboard64` + card-by-card `ref_sim` + 91-bit Brent) and credited in the Hall of Fame.
 
   - type: dropdown
@@ -33,8 +34,8 @@ body:
   - type: textarea
     id: alert_receipt
     attributes:
-      label: WORLD_RECORD_CANDIDATE.txt or INFINITE_CYCLE_FOUND.txt (If Applicable)
-      description: Paste the full provenance receipt (includes P1, P2, origin hit, salt, and dual-engine EXACT verification).
+      label: reports/WORLD_RECORD_CANDIDATE.txt or reports/INFINITE_CYCLE_FOUND.txt (If Applicable)
+      description: Paste the full provenance receipt from your reports/ folder (includes P1, P2, origin hit, salt, and dual-engine EXACT verification).
       render: text
     validations:
       required: false
@@ -42,8 +43,8 @@ body:
   - type: textarea
     id: summary_and_stats
     attributes:
-      label: hunter_summary.txt (and optional hunter_stats.txt / hunter_peaks.txt)
-      description: Paste your zero-PII hunter_summary.txt (and hunter_stats.txt for fleet-wide open-science pooling).
+      label: reports/hunter_summary.txt (and optional reports/hunter_stats.txt / reports/hunter_peaks.txt)
+      description: Paste your zero-PII reports/hunter_summary.txt (and reports/hunter_stats.txt for fleet-wide open-science pooling).
       render: text
     validations:
       required: true

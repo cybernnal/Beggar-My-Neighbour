@@ -7,6 +7,16 @@
 #include <fstream>
 #include <string>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "bench_types.hpp"
 
 namespace bmn::bench {
@@ -220,7 +230,24 @@ inline std::string format_bench_report(const BenchReportData& d) {
     return out;
 }
 
+inline void ensure_parent_dir(const char* path) {
+#if defined(_WIN32)
+    if (path == nullptr) return;
+    const std::string s(path);
+    for (size_t i = 0u; i < s.size(); ++i) {
+        if (s[i] == '/' || s[i] == '\\') {
+            if (i == 0u || (i == 2u && s[1] == ':')) continue;
+            const std::string sub = s.substr(0u, i);
+            if (sub != "." && sub != "..") CreateDirectoryA(sub.c_str(), nullptr);
+        }
+    }
+#else
+    (void)path;
+#endif
+}
+
 inline bool write_bench_report(const char* filename, const std::string& text) {
+    ensure_parent_dir(filename);
     std::ofstream ofs(filename, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;
     ofs.write(text.data(), static_cast<std::streamsize>(text.size()));

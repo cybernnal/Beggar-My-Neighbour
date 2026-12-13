@@ -131,6 +131,7 @@ inline bool append_hunter_peak(const char* path, const std::string& worker_id, u
                                const VerifiedDeal& vd, double wall_sec, uint64_t raw_evals,
                                uint32_t temp_c, double power_w) {
     if (!vd.ok) return false;
+    ensure_parent_dir(path);
     std::ofstream ofs(path, std::ios::app);
     if (!ofs) return false;
     char line[512];
@@ -167,6 +168,7 @@ inline bool write_world_record_alert(const char* path, const std::string& worker
                 banner, vd.tricks, vd.turns, static_cast<unsigned>(vd.winner),
                 vd.p1.c_str(), vd.p2.c_str(), orig_line.c_str(), path);
     std::fflush(stdout);
+    ensure_parent_dir(path);
     std::ofstream ofs(path, std::ios::app);
     if (!ofs) return false;
     char buf[1024];
@@ -211,6 +213,7 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
                 "======================================================================\n\n",
                 banner, status_s, gr.cycle_period, gr.tricks, gr.turns, match_s, p1.c_str(), p2.c_str(), filename);
     std::fflush(stdout);
+    ensure_parent_dir(filename);
     std::ofstream ofs(filename, std::ios::app);
     if (!ofs) return false;
     char buf[1024];
@@ -226,7 +229,7 @@ inline bool write_infinite_cycle_alert(const char* filename, const std::string& 
     return ofs.good();
 }
 
-// Strictly zero-PII machine-parseable + Discord-ready summary (written atomically to hunter_summary.txt).
+// Strictly zero-PII machine-parseable + Discord-ready summary (written atomically to reports/hunter_summary.txt).
 inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, const HunterStats& stats,
                                  const bench::SysInfo& sys, const bench::BenchGpuInfo& gpu,
                                  const bench::NvmlStaticInfo& nvml_info, const bench::NvmlAccumulator& acc,

@@ -26,6 +26,13 @@ namespace bmn::hunter {
 inline constexpr uint32_t kStateBinMagic   = 0x424D4E53u; // "BMNS"
 inline constexpr uint32_t kStateBinVersion = 1u;
 
+inline constexpr const char* kSummaryPath     = "reports/hunter_summary.txt";
+inline constexpr const char* kStatsPath       = "reports/hunter_stats.txt";
+inline constexpr const char* kPeaksPath       = "reports/hunter_peaks.txt";
+inline constexpr const char* kWorldRecPath    = "reports/WORLD_RECORD_CANDIDATE.txt";
+inline constexpr const char* kInfCyclePath    = "reports/INFINITE_CYCLE_FOUND.txt";
+inline constexpr const char* kBenchReportPath = "reports/bmn_bench_report.txt";
+
 struct HunterConfig {
     std::string worker_id   = "AUTO";
     bool        calibrated  = false;
@@ -121,7 +128,19 @@ inline std::string generate_random_worker_id() {
     return std::string(buf);
 }
 
+inline void ensure_parent_dir(const char* path) {
+    if (path == nullptr) return;
+    const std::string s(path);
+    for (size_t i = 0u; i < s.size(); ++i) {
+        if ((s[i] == '/' || s[i] == '\\') && i > 0u && !(i == 2u && s[1] == ':')) {
+            const std::string sub = s.substr(0u, i);
+            if (sub != "." && sub != "..") CreateDirectoryA(sub.c_str(), nullptr);
+        }
+    }
+}
+
 inline bool atomic_write_bytes(const char* path, const void* data, size_t len) {
+    ensure_parent_dir(path);
     const std::string tmp = std::string(path) + ".tmp";
     {
         std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
@@ -133,9 +152,7 @@ inline bool atomic_write_bytes(const char* path, const void* data, size_t len) {
     return MoveFileExA(tmp.c_str(), path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
 }
 
-inline bool atomic_write_text(const char* path, const std::string& text) {
-    return atomic_write_bytes(path, text.data(), text.size());
-}
+inline bool atomic_write_text(const char* path, const std::string& text) { return atomic_write_bytes(path, text.data(), text.size()); }
 
 inline bool load_hunter_config(const char* path, HunterConfig& cfg) {
     std::ifstream ifs(path);

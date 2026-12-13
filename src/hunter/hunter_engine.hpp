@@ -70,7 +70,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     const bool had_ckpt = load_hunter_ckpt("hunter_ckpt.txt", ck);
     ck.worker_id = sanitize_worker_id(cfg.worker_id);
     HunterStats base_stats{}, sess_gpu_stats{};
-    load_hunter_stats("hunter_stats.txt", base_stats);
+    if (!load_hunter_stats(kStatsPath, base_stats)) load_hunter_stats("hunter_stats.txt", base_stats);
     AtomicHunterStats a_s8{};
     std::vector<uint64_t> masks, rngs;
     std::vector<uint32_t> vals;
@@ -153,12 +153,12 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                         std::fflush(stdout);
                     }
                     if (vd.tricks >= kMinPeakLogTricks || is_best_t || is_best_u || vd.turns > kWorldRecTurns) {
-                        append_hunter_peak("hunter_peaks.txt", ck.worker_id, ck.session_salt, vd, w_now,
+                        append_hunter_peak(kPeaksPath, ck.worker_id, ck.session_salt, vd, w_now,
                                            a_raw_now.load(std::memory_order_relaxed), a_temp_now.load(std::memory_order_relaxed),
                                            a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
                     }
                     if (vd.tricks >= kAlertTricks || vd.tricks > kWorldRecTricks || vd.turns > kWorldRecTurns) {
-                        write_world_record_alert("WORLD_RECORD_CANDIDATE.txt", ck.worker_id, ck.session_salt,
+                        write_world_record_alert(kWorldRecPath, ck.worker_id, ck.session_salt,
                                                  vd, w_now, a_raw_now.load(std::memory_order_relaxed), &origin_st, origin_t);
                     }
                 };
@@ -171,7 +171,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                             a_cycles.fetch_add(1ULL, std::memory_order_relaxed);
                             std::lock_guard<std::mutex> ilk(io_mtx);
                             const double w_now = base_wall + std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
-                            write_infinite_cycle_alert("INFINITE_CYCLE_FOUND.txt", ck.worker_id, ck.session_salt, st, gr, w_now,
+                            write_infinite_cycle_alert(kInfCyclePath, ck.worker_id, ck.session_salt, st, gr, w_now,
                                                        a_raw_now.load(std::memory_order_relaxed), a_temp_now.load(std::memory_order_relaxed),
                                                        a_pwr_mw.load(std::memory_order_relaxed) / 1000.0);
                             continue;
@@ -219,8 +219,8 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         ck.total_wall_sec  = base_wall + elapsed;
         save_hunter_ckpt("hunter_ckpt.txt", ck);
         const HunterStats snap = make_stats_snapshot(base_stats, ck.worker_id, sess_gpu_stats, a_s8);
-        save_hunter_stats("hunter_stats.txt", snap);
-        write_hunter_summary("hunter_summary.txt", ck, snap, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
+        save_hunter_stats(kStatsPath, snap);
+        write_hunter_summary(kSummaryPath, ck, snap, sys, gpu, nvml.info(), acc, cfg, cur_t_cut,
                              n_workers, raw_mps, eff_day, a_s8.deals.load(std::memory_order_relaxed),
                              sess_dropped, a_mism.load(), a_cycles.load(), reason);
     };
@@ -287,8 +287,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     q_cv.notify_all();
     for (auto& th : workers) th.join();
     save_all(stop_reason);
-    std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, hunter_stats.txt, hunter_summary.txt (best=%u/%u, cum_raw=%.2fB)\n",
-                stop_reason.c_str(), ck.best_tricks, ck.best_turns, static_cast<double>(ck.total_raw_evals) / 1.0e9);
+    std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, %s, %s (best=%u/%u, cum_raw=%.2fB)\n",
+                stop_reason.c_str(), kStatsPath, kSummaryPath, ck.best_tricks, ck.best_turns,
+                static_cast<double>(ck.total_raw_evals) / 1.0e9);
     std::fflush(stdout);
     return gpu_err ? 1 : 0;
 }

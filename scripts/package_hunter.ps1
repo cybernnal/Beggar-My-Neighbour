@@ -66,7 +66,7 @@ if not exist "bmn_hunter.exe" (
 bmn_hunter.exe %*
 set "EC=%ERRORLEVEL%"
 echo.
-echo [DONE] Exit code %EC%. Progress saved in hunter_ckpt.txt / hunter_summary.txt.
+echo [DONE] Exit code %EC%. Progress saved in hunter_ckpt.txt and reports\hunter_summary.txt.
 pause
 exit /b %EC%
 '@
@@ -89,7 +89,7 @@ if not exist "bmn_hunter.exe" (
 bmn_hunter.exe --quiet %*
 set "EC=%ERRORLEVEL%"
 echo.
-echo [DONE] Exit code %EC%. Progress saved in hunter_ckpt.txt / hunter_summary.txt.
+echo [DONE] Exit code %EC%. Progress saved in hunter_ckpt.txt and reports\hunter_summary.txt.
 pause
 exit /b %EC%
 '@
@@ -109,12 +109,15 @@ Quick how-to:
    it saves a checkpoint and picks up right where it left off next time.
 
 What to send me when you stop (even if no new record!):
-- "hunter_summary.txt" (your total hours, games checked, temps, best find)
-- "hunter_stats.txt"   (optional: full game-length & win-rate stats for fleet pool)
-- "hunter_peaks.txt"   (every verified 900+ trick deal & session best you found)
-- "bmn_bench_report.txt" (once after your very first run, if it exists)
-- "WORLD_RECORD_CANDIDATE.txt" (ONLY if it appears - 1,000+ or new record!)
-- "INFINITE_CYCLE_FOUND.txt" (ONLY if it appears - rare infinite cycle!)
+- Just right-click the "reports" folder -> Send to -> Compressed (zipped)
+  folder, and send "reports.zip"!
+- It contains all sharable zero-PII files:
+  - hunter_summary.txt (your total hours, games checked, temps, best find)
+  - hunter_stats.txt   (full game-length & win-rate stats for fleet pool)
+  - hunter_peaks.txt   (every verified 900+ trick deal & session best found)
+  - bmn_bench_report.txt (once after your very first calibration run)
+  - WORLD_RECORD_CANDIDATE.txt (ONLY if it appears - 1,000+ or new record!)
+  - INFINITE_CYCLE_FOUND.txt (ONLY if it appears - rare infinite cycle!)
 Submit results, request tailored configs, or claim Hall of Fame credit at:
   https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose
 

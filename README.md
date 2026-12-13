@@ -8,7 +8,7 @@ A bit-exact, high-throughput **C++17 + CUDA C++** search engine targeting the 52
 
 Download the latest zero-install Windows kits directly from **[GitHub Releases](https://github.com/cybernnal/Beggar-My-Neighbour/releases/latest)**:
 
-- **`bmn_hunter_kit.zip`** (~313 KB) — 1-click portable world-record hunter (`start_hunter.bat` / `start_quiet.bat`). Auto-assigns a unique `W_XXXXXX` worker ID, runs a ~25s calibration once on first launch, saves atomic auto-resume checkpoints, and logs verified `900+` deals (`hunter_peaks.txt`), `WORLD_RECORD_CANDIDATE.txt` (`1,000+` / `> 1,164` tricks / `> 8,344` cards), and `INFINITE_CYCLE_FOUND.txt`.
+- **`bmn_hunter_kit.zip`** (~316 KB) — 1-click portable world-record hunter (`start_hunter.bat` / `start_quiet.bat`). Auto-assigns a unique `W_XXXXXX` worker ID, runs a ~25s calibration once on first launch, saves atomic auto-resume checkpoints, and writes all sharable zero-PII reports into `reports/` (`hunter_peaks.txt`, `WORLD_RECORD_CANDIDATE.txt`, `INFINITE_CYCLE_FOUND.txt`).
 - **`bmn_bench_kit.zip`** (~285 KB) — Standalone ~60s GPU+CPU hardware benchmark (`run_bench.bat`) that generates a zero-PII `bmn_bench_report.txt`.
 - **Requirements:** Windows 10/11 64-bit, NVIDIA RTX GPU (SM 7.5+ / Turing 20xx–Blackwell 50xx), NVIDIA Driver R580+. **Zero CUDA Toolkit, VC++ Redistributable, or admin rights needed** (statically linked `/MT` + `cudart_static`; PE imports `KERNEL32.dll` only).
 - **Code Signing & Privacy:** Free code signing provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/). This offline software transfers zero data to networked systems unless manually submitted by the user (zero telemetry, zero PII).
@@ -36,7 +36,7 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 
 Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[GitHub Issue Forms](https://github.com/cybernnal/Beggar-My-Neighbour/issues/new/choose)**:
 - **Tailored Config:** Run `bmn_bench_kit.zip` (~60s) and paste your zero-PII `bmn_bench_report.txt` to get optimal `--t-cut` / `--threads` settings for your exact GPU+CPU pair.
-- **Report Findings & Claim Credit:** Submit `WORLD_RECORD_CANDIDATE.txt`, `INFINITE_CYCLE_FOUND.txt`, or `hunter_summary.txt` + `hunter_stats.txt` for independent verification, fleet-wide stats pooling, and co-discovery credit in the Hall of Fame below.
+- **Report Findings & Claim Credit:** Zip the `reports/` folder (or paste `reports/WORLD_RECORD_CANDIDATE.txt`, `reports/INFINITE_CYCLE_FOUND.txt`, or `reports/hunter_summary.txt` + `reports/hunter_stats.txt`) for independent verification, fleet-wide stats pooling, and co-discovery credit in the Hall of Fame below.
 
 ### Contributors & Fleet Hall of Fame
 
@@ -136,12 +136,12 @@ powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1 `
     -OutZip dist\bmn_hunter_W01.zip
 ```
 
-**Contributor return files** (drop into `dist\fleet_reports\<WorkerID>\`):
-- **`hunter_summary.txt`** — Hours, raw & effective evals, avg temp/power, and top deal (Discord-ready).
-- **`hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 52-bin `0..510+` histogram, `S_8` milestones) for fleet-wide pooling.
-- **`hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests, `verify=EXACT`).
-- **`WORLD_RECORD_CANDIDATE.txt`** / **`INFINITE_CYCLE_FOUND.txt`** — Only created on a `>= 1,000`/record hit or verified infinite cycle.
-- *(Keep `hunter_ckpt.txt`, `hunter_state.bin`, `hunter_config.txt` locally for seamless resume.)*
+**Contributor return files** (all written to `reports/`; zip & drop into `dist\fleet_reports\<WorkerID>\`):
+- **`reports/hunter_summary.txt`** — Hours, raw & effective evals, avg temp/power, and top deal (Discord-ready).
+- **`reports/hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 52-bin `0..510+` histogram, `S_8` milestones) for fleet-wide pooling.
+- **`reports/hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests, `verify=EXACT`).
+- **`reports/WORLD_RECORD_CANDIDATE.txt`** / **`reports/INFINITE_CYCLE_FOUND.txt`** — Only created on a `>= 1,000`/record hit or verified infinite cycle.
+- *(Keep root `hunter_ckpt.txt`, `hunter_state.bin`, `hunter_config.txt` locally for seamless resume.)*
 
 ```powershell
 # Aggregate & independently re-verify all fleet reports + pooled open-science stats
