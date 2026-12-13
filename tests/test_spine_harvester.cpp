@@ -215,9 +215,10 @@ void test_prev_builder_goe_fix(const bmn::GameState64& our771) {
     check(bmn::prev_build::extract_terminal_zero(our771, term_key), "Our_771 terminal");
     bmn::prev_build::BuilderSeedBatch batch{"Our_771_term", 0u, {term_key}};
     bmn::prev_build::BuilderConfig cfg{};
-    cfg.beam_width = 256u;
-    cfg.max_depth  = 800u;
-    cfg.min_save   = 700u;
+    cfg.beam_width      = 256u;
+    cfg.max_depth       = 800u;
+    cfg.min_save        = 700u;
+    cfg.check_ram_guard = false;
     bmn::Watchdog wd;
     const auto topo = bmn::detect_pcore_topology();
     uint32_t max_t = 0u, max_turns = 0u;

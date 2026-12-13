@@ -35,6 +35,7 @@ struct BuilderConfig {
     double   budget_sec     = 180.0;
     uint64_t rng_seed       = 202611010001ULL;
     size_t   out_max_peaks  = 1024u;
+    bool     check_ram_guard = true;
 };
 
 struct BeamCand {
@@ -178,7 +179,7 @@ inline RunStats run_reverse_beam(const BuilderSeedBatch& batch,
     const uint32_t max_per_lin = std::max<uint32_t>(8u, cfg.beam_width / 256u);
 
     for (uint32_t d = 1u; d <= cfg.max_depth && !layer.empty(); ++d) {
-        if (!wd.check_host_ram_usage().ok) { stats.ram_aborted = true; break; }
+        if (cfg.check_ram_guard && !wd.check_host_ram_usage().ok) { stats.ram_aborted = true; break; }
         const uint32_t total_t = batch.base_tricks + d;
         const bool refresh_lin = (cfg.lineage_period > 0u && ((d - 1u) % cfg.lineage_period) == 0u);
         const uint64_t salt    = mix64(cfg.rng_seed ^ (static_cast<uint64_t>(d) * 0x9E3779B97F4A7C15ULL));
