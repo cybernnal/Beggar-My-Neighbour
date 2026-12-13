@@ -89,9 +89,9 @@ jobs:
             $dlls = @($out | Select-String -Pattern '^\s+([A-Za-z0-9_.\-]+\.dll)\s*$' |
               ForEach-Object { $_.Matches[0].Groups[1].Value.ToUpperInvariant() } |
               Sort-Object -Unique)
-            Write-Host "$exe imports: $($dlls -join ', ')"
+            Write-Host "${exe} imports: $($dlls -join ', ')"
             if ($dlls.Count -ne 1 -or $dlls[0] -ne "KERNEL32.DLL") {
-              throw "Unexpected DLL imports in $exe: $($dlls -join ', ')"
+              throw "Unexpected DLL imports in ${exe}: $($dlls -join ', ')"
             }
           }
           Write-Host "[PASS] Portable fleet EXEs import KERNEL32.dll only."
