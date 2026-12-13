@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install CUDA Toolkit 13.3.1
         uses: Jimver/cuda-toolkit@v0.2.36
@@ -143,14 +143,14 @@ jobs:
 
       - name: Upload Unsigned EXEs Artifact
         id: upload-exes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-exes
           path: staging/unsigned-exes/*.exe
           if-no-files-found: error
 
       - name: Upload Fallback Unsigned Kits Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-kits
           path: staging/unsigned-kits/*.zip
@@ -175,7 +175,7 @@ jobs:
           output-artifact-directory: signed-exes
 
       - name: Upload Signed EXEs Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: signed-exes
           path: signed-exes/
@@ -191,18 +191,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download Signed EXEs
         if: ${{ needs.sign.result == 'success' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: signed-exes
           path: staging/exes
 
       - name: Download Unsigned EXEs (Fallback)
         if: ${{ needs.sign.result != 'success' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: unsigned-exes
           path: staging/exes
@@ -252,7 +252,7 @@ jobs:
           Get-Content release-kits/SHA256SUMS.txt
 
       - name: Upload Release Kits Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-kits
           path: release-kits/
@@ -260,7 +260,7 @@ jobs:
 
       - name: Publish GitHub Release Assets
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             release-kits/bmn_hunter_kit.zip
