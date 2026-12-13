@@ -11,6 +11,7 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 - **`bmn_hunter_kit.zip`** (~313 KB) — 1-click portable world-record hunter (`start_hunter.bat` / `start_quiet.bat`). Auto-assigns a unique `W_XXXXXX` worker ID, runs a ~25s calibration once on first launch, saves atomic auto-resume checkpoints, and logs verified `900+` deals (`hunter_peaks.txt`), `WORLD_RECORD_CANDIDATE.txt` (`1,000+` / `> 1,164` tricks / `> 8,344` cards), and `INFINITE_CYCLE_FOUND.txt`.
 - **`bmn_bench_kit.zip`** (~285 KB) — Standalone ~60s GPU+CPU hardware benchmark (`run_bench.bat`) that generates a zero-PII `bmn_bench_report.txt`.
 - **Requirements:** Windows 10/11 64-bit, NVIDIA RTX GPU (SM 7.5+ / Turing 20xx–Blackwell 50xx), NVIDIA Driver R580+. **Zero CUDA Toolkit, VC++ Redistributable, or admin rights needed** (statically linked `/MT` + `cudart_static`; PE imports `KERNEL32.dll` only).
+- **Code Signing & Privacy:** Free code signing provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/). This offline software transfers zero data to networked systems unless manually submitted by the user (zero telemetry, zero PII).
 
 ---
 
