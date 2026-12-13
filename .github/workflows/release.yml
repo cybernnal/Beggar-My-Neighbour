@@ -1,0 +1,260 @@
+name: Release Build, Sign & Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag label (workflow_dispatch dry-run if empty)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & Verify (Windows x64 + CUDA)
+    runs-on: windows-latest
+    outputs:
+      unsigned-artifact-id: ${{ steps.upload-exes.outputs.artifact-id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install CUDA Toolkit 13.0.1
+        uses: Jimver/cuda-toolkit@v0.2.28
+        with:
+          cuda: '13.0.1'
+
+      - name: Initialize MSVC x64 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure CMake (Release, Ninja)
+        shell: pwsh
+        run: |
+          cmake -S . -B build/release -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBMN_BUILD_RESEARCH=OFF
+
+      - name: Compile Release Binaries & CPU Unit Tests (Zero-Spill Gate)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $targets = @(
+            "bmn_hunter",
+            "bmn_bench",
+            "bmn_final_verify",
+            "test_engine_cpu",
+            "test_spine_harvester",
+            "test_hunter_cycle",
+            "test_watchdog"
+          )
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $log = & cmake --build build/release --target @targets 2>&1 | ForEach-Object { $_.ToString() }
+          $ec = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $log | ForEach-Object { Write-Host $_ }
+          if ($ec -ne 0) { throw "CMake build failed with exit code $ec" }
+
+          $spillRx = '(?<!\d)[1-9]\d*\s+bytes\s+(?:stack frame|spill stores|spill loads|lmem)\b'
+          $spills = $log | Where-Object { $_ -match $spillRx }
+          if ($spills) {
+            Write-Host "[FAIL] Non-zero ptxas spill/lmem detected:"
+            $spills | ForEach-Object { Write-Host "  $_" }
+            throw "Zero-spill gate failed"
+          }
+          Write-Host "[PASS] Zero ptxas spills/lmem across all compiled architectures."
+
+      - name: Verify Portable Fleet PE Imports (KERNEL32.dll Only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($exe in @("build/release/bmn_hunter.exe", "build/release/bmn_bench.exe")) {
+            $out = & dumpbin /nologo /imports $exe 2>&1 | ForEach-Object { $_.ToString() }
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin failed for $exe" }
+            $dlls = @($out | Select-String -Pattern '^\s+([A-Za-z0-9_.\-]+\.dll)\s*$' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value.ToUpperInvariant() } |
+              Sort-Object -Unique)
+            Write-Host "$exe imports: $($dlls -join ', ')"
+            if ($dlls.Count -ne 1 -or $dlls[0] -ne "KERNEL32.DLL") {
+              throw "Unexpected DLL imports in $exe: $($dlls -join ', ')"
+            }
+          }
+          Write-Host "[PASS] Portable fleet EXEs import KERNEL32.dll only."
+
+      - name: Run CPU Unit Tests & Nessler 1164/8344 Verification
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build\release\test_engine_cpu.exe
+          if ($LASTEXITCODE -ne 0) { throw "test_engine_cpu failed ($LASTEXITCODE)" }
+
+          & .\build\release\test_hunter_cycle.exe
+          if ($LASTEXITCODE -ne 0) { throw "test_hunter_cycle failed ($LASTEXITCODE)" }
+
+          & .\build\release\test_watchdog.exe --no-gpu
+          if ($LASTEXITCODE -ne 0) { throw "test_watchdog --no-gpu failed ($LASTEXITCODE)" }
+
+          & .\build\release\test_spine_harvester.exe --h1-count 500
+          if ($LASTEXITCODE -ne 0) { throw "test_spine_harvester failed ($LASTEXITCODE)" }
+
+          $verifyOut = & .\build\release\bmn_final_verify.exe `
+            --p1 ---AJ--Q---------QAKQJJ-QK `
+            --p2 -----A----KJ-K--------A--- 2>&1 | ForEach-Object { $_.ToString() }
+          $verifyEc = $LASTEXITCODE
+          $verifyOut | ForEach-Object { Write-Host $_ }
+          if ($verifyEc -ne 0) { throw "bmn_final_verify failed ($verifyEc)" }
+          $verifyText = $verifyOut -join "`n"
+          if ($verifyText -notmatch '1164' -or $verifyText -notmatch '8344') {
+            throw "Nessler 1164/8344 verification output mismatch"
+          }
+          Write-Host "[PASS] All CPU unit tests and Nessler 1164/8344 verification passed."
+
+      - name: Stage Unsigned EXEs & Fallback Unsigned Kits
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path staging/unsigned-exes -Force | Out-Null
+          New-Item -ItemType Directory -Path staging/unsigned-kits -Force | Out-Null
+          Copy-Item build/release/bmn_hunter.exe staging/unsigned-exes/bmn_hunter.exe -Force
+          Copy-Item build/release/bmn_bench.exe staging/unsigned-exes/bmn_bench.exe -Force
+          Copy-Item build/release/bmn_final_verify.exe staging/unsigned-exes/bmn_final_verify.exe -Force
+
+          & .\scripts\package_hunter.ps1 `
+            -ExePath staging/unsigned-exes/bmn_hunter.exe `
+            -OutZip staging/unsigned-kits/bmn_hunter_kit.zip
+          & .\scripts\package_bench.ps1 `
+            -ExePath staging/unsigned-exes/bmn_bench.exe `
+            -OutZip staging/unsigned-kits/bmn_bench_kit.zip
+
+      - name: Upload Unsigned EXEs Artifact
+        id: upload-exes
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exes
+          path: staging/unsigned-exes/*.exe
+          if-no-files-found: error
+
+      - name: Upload Fallback Unsigned Kits Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-kits
+          path: staging/unsigned-kits/*.zip
+          if-no-files-found: error
+
+  sign:
+    name: Code Sign via SignPath Foundation
+    needs: build
+    if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Submit Signing Request to SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: 'beggar-my-neighbour'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: ${{ needs.build.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exes
+
+      - name: Upload Signed EXEs Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-exes
+          path: signed-exes/
+          if-no-files-found: error
+
+  package:
+    name: Package Release Kits & Publish
+    needs: [build, sign]
+    if: ${{ always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Signed EXEs
+        if: ${{ needs.sign.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-exes
+          path: staging/exes
+
+      - name: Download Unsigned EXEs (Fallback)
+        if: ${{ needs.sign.result != 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: unsigned-exes
+          path: staging/exes
+
+      - name: Package Kits & Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path release-kits -Force | Out-Null
+
+          # If SignPath returned an archive zip inside signed-exes, expand it first.
+          Get-ChildItem -Path staging/exes -Filter *.zip -Recurse | ForEach-Object {
+            Expand-Archive -Path $_.FullName -DestinationPath staging/exes -Force
+          }
+
+          $hunterExe = (Get-ChildItem -Path staging/exes -Filter bmn_hunter.exe -Recurse | Select-Object -First 1).FullName
+          $benchExe  = (Get-ChildItem -Path staging/exes -Filter bmn_bench.exe -Recurse | Select-Object -First 1).FullName
+          $verifyExe = (Get-ChildItem -Path staging/exes -Filter bmn_final_verify.exe -Recurse | Select-Object -First 1).FullName
+          if (-not $hunterExe -or -not $benchExe -or -not $verifyExe) {
+            throw "Missing one or more required EXEs in staging/exes"
+          }
+
+          & .\scripts\package_hunter.ps1 `
+            -ExePath $hunterExe `
+            -OutZip release-kits/bmn_hunter_kit.zip
+
+          & .\scripts\package_bench.ps1 `
+            -ExePath $benchExe `
+            -OutZip release-kits/bmn_bench_kit.zip
+
+          Copy-Item -Path $verifyExe -Destination release-kits/bmn_final_verify.exe -Force
+
+          $files = @(
+            "bmn_bench_kit.zip",
+            "bmn_final_verify.exe",
+            "bmn_hunter_kit.zip"
+          )
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Path (Join-Path release-kits $f) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $f"
+          }
+          [System.IO.File]::WriteAllLines(
+            (Join-Path (Resolve-Path release-kits) "SHA256SUMS.txt"),
+            $lines,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          Get-Content release-kits/SHA256SUMS.txt
+
+      - name: Upload Release Kits Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-kits
+          path: release-kits/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release Assets
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-kits/bmn_hunter_kit.zip
+            release-kits/bmn_bench_kit.zip
+            release-kits/bmn_final_verify.exe
+            release-kits/SHA256SUMS.txt

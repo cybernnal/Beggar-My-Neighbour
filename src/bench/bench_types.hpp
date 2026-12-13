@@ -115,7 +115,7 @@ inline void accumulate_slice_stats(BenchSliceStats& dst, const BenchSliceStats& 
     dst.sum_tricks   += src.sum_tricks;
     dst.sum_turns    += src.sum_turns;
     dst.p1_wins      += src.p1_wins;
-    for (uint32_t i = 0u; i < 32u; ++i) dst.hist[i] += src.hist[i];
+    for (uint32_t i = 0u; i < kBenchHistBins; ++i) dst.hist[i] += src.hist[i];
 }
 
 struct CpuModeResult {

@@ -28,7 +28,7 @@ __device__ __forceinline__ StatsBuf& get_stats_buf() { __shared__ StatsBuf s; re
 struct BenchSliceCfg {
     uint64_t *d_gen_mask, *d_gen_rng;
     uint32_t *d_gen_vals, *d_hit_count, *d_slow_count;
-    unsigned long long *d_cursor, *d_evals_done, *d_stats; // d_stats[36]: fin,tr,tu,p1,hist[32]
+    unsigned long long *d_cursor, *d_evals_done, *d_stats; // d_stats[56]: fin,tr,tu,p1,hist[52]
     BenchHit *d_hits, *d_slow;
     uint64_t target_evals;
     uint32_t t_cut, fast_cutoff, hit_cap, slow_cap;
@@ -152,7 +152,7 @@ __device__ __forceinline__ void emit_bench_hit(
     if (slot < cap) buf[slot] = BenchHit{static_cast<uint64_t>(mLo) | (static_cast<uint64_t>(mHi) << 32u), vals, tricks, turns, flags};
 }
 
-static_assert(kBenchBlockThreads == 256u, "StatsBuf zeroing assumes 256 threads/block");
+static_assert(kBenchBlockThreads == 256u && kBenchHistBins <= kBenchBlockThreads, "StatsBuf assumes <=256 bins");
 template <bool kCollectStats>
 __global__ void __launch_bounds__(kBenchBlockThreads, BMN_BENCH_MIN_BLKS)
 bench_stream_kernel(BenchSliceCfg cfg) {
@@ -163,7 +163,8 @@ bench_stream_kernel(BenchSliceCfg cfg) {
     const uint32_t gid = blockIdx.x * kBenchBlockThreads + tid;
     if constexpr (kCollectStats) {
         StatsBuf& s_st = get_stats_buf();
-        if (tid < 32u) { s_st.hist[tid] = 0u; s_st.w[tid >> 3u][tid & 7u] = 0u; }
+        if (tid < kBenchHistBins) s_st.hist[tid] = 0u;
+        if (tid < 32u) s_st.w[tid >> 3u][tid & 7u] = 0u;
         __syncthreads();
     }
 
@@ -185,7 +186,7 @@ bench_stream_kernel(BenchSliceCfg cfg) {
                     uint32_t s_tr = is_fin ? (tricks & kTricksMask) : 0u;
                     uint32_t s_tu = is_fin ? (turns & kTurnsMask)   : 0u;
                     StatsBuf& s_st = get_stats_buf();
-                    if (is_fin) atomicAdd(&s_st.hist[s_tr >= 310u ? 31u : (s_tr / 10u)], 1u);
+                    if (is_fin) atomicAdd(&s_st.hist[s_tr >= (kBenchHistBins - 1u) * 10u ? (kBenchHistBins - 1u) : (s_tr / 10u)], 1u);
                     #pragma unroll
                     for (int off = 16; off > 0; off >>= 1) {
                         s_tr += __shfl_down_sync(0xFFFFFFFFu, s_tr, off);

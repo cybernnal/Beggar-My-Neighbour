@@ -18,7 +18,7 @@
 
 namespace bmn::hunter {
 
-inline constexpr uint32_t kGpuHistBins      = 32u;
+inline constexpr uint32_t kGpuHistBins      = bench::kBenchHistBins;
 inline constexpr uint32_t kMilestoneBuckets = 8u; // 300, 400, 500, 600, 700, 800, 900, 1000
 
 struct S8BatchStats {
@@ -128,12 +128,27 @@ inline double ols_neg_slope(const double* xs, const double* ys, uint32_t n) {
     return (den > 1e-12) ? -((static_cast<double>(n) * sxy - sx * sy) / den) : 0.0;
 }
 
-// Empirical log-linear OLS lambda over survival S(t_k) = sum_{b=k}^{31} hist[b], t_k in [200, 300] (S >= 10).
+// Empirical log-linear OLS lambda over survival S(t_k) = sum_{b=k}^{51} hist[b], t_k in [200, 300] (S >= 10).
+// Exact for both 52-bin files and legacy 32-bin files (where hist[31]=310+ and hist[32..51]=0).
 inline double estimate_gpu_lambda(const uint64_t hist[kGpuHistBins]) {
     double xs[12], ys[12];
     uint32_t n = 0u;
-    uint64_t surv = hist[31];
+    uint64_t surv = 0ULL;
+    for (uint32_t b = 31u; b < kGpuHistBins; ++b) surv += hist[b];
     for (int k = 30; k >= 20; --k) {
+        surv += hist[k];
+        if (surv >= 10ULL) { xs[n] = 10.0 * k; ys[n] = std::log(static_cast<double>(surv)); ++n; }
+    }
+    return ols_neg_slope(xs, ys, n);
+}
+
+// Empirical log-linear OLS lambda over deep-tail survival S(t_k) = sum_{b=k}^{51} hist[b], t_k in [320, 500] (S >= 10).
+// Starts at bin 32 (t=320) so legacy pre-v1.1 310+ overflow counts in hist[31] cannot contaminate the tail fit.
+inline double estimate_gpu_tail_lambda(const uint64_t hist[kGpuHistBins]) {
+    double xs[20], ys[20];
+    uint32_t n = 0u;
+    uint64_t surv = hist[kGpuHistBins - 1u];
+    for (int k = static_cast<int>(kGpuHistBins) - 2; k >= 32; --k) {
         surv += hist[k];
         if (surv >= 10ULL) { xs[n] = 10.0 * k; ys[n] = std::log(static_cast<double>(surv)); ++n; }
     }
@@ -190,11 +205,12 @@ inline bool load_hunter_stats(const char* path, HunterStats& st) {
 
 inline bool save_hunter_stats(const char* path, const HunterStats& st) {
     std::string out;
-    out.reserve(2048u);
+    out.reserve(3072u);
     out += "# BMN Open-Science Telemetry (Zero-PII)\n";
     bench::appendf(out, "worker_id=%s\ngpu_finite_games=%llu\ngpu_slow_deals=%llu\ngpu_sum_tricks=%llu\n"
                         "gpu_sum_turns=%llu\ngpu_p1_wins=%llu\ngpu_mean_tricks=%.4f\ngpu_mean_turns=%.4f\n"
-                        "gpu_turns_per_trick=%.4f\ngpu_p1_win_pct=%.4f\ngpu_lambda_hat=%.6f\n",
+                        "gpu_turns_per_trick=%.4f\ngpu_p1_win_pct=%.4f\ngpu_lambda_hat=%.6f\n"
+                        "gpu_tail_lambda_hat=%.6f\n",
                    sanitize_worker_id(st.worker_id).c_str(),
                    static_cast<unsigned long long>(st.gpu.finite_games),
                    static_cast<unsigned long long>(st.gpu_slow_deals),
@@ -202,7 +218,8 @@ inline bool save_hunter_stats(const char* path, const HunterStats& st) {
                    static_cast<unsigned long long>(st.gpu.sum_turns),
                    static_cast<unsigned long long>(st.gpu.p1_wins),
                    st.gpu_mean_tricks(), st.gpu_mean_turns(), st.gpu_turns_per_t(),
-                   st.gpu_p1_win_pct(), estimate_gpu_lambda(st.gpu.hist));
+                   st.gpu_p1_win_pct(), estimate_gpu_lambda(st.gpu.hist),
+                   estimate_gpu_tail_lambda(st.gpu.hist));
     for (uint32_t i = 0u; i < kGpuHistBins; ++i) {
         bench::appendf(out, "gpu_hist_%u=%llu\n", i, static_cast<unsigned long long>(st.gpu.hist[i]));
     }

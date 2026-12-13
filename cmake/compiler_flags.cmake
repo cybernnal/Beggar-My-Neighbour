@@ -45,3 +45,26 @@ endfunction()
 function(bmn_apply_cuda32_step2_flags target)
     bmn_apply_cuda_flags(${target} ${BMN_STEP2_MAXRREG})
 endfunction()
+
+function(bmn_apply_win_metadata target file_description original_filename)
+    if(WIN32)
+        set(BMN_VER_MAJOR 1)
+        set(BMN_VER_MINOR 1)
+        set(BMN_VER_PATCH 0)
+        set(BMN_VER_TWEAK 0)
+        set(BMN_VER_STR "1.1.0.0")
+        set(BMN_FILE_DESCRIPTION "${file_description}")
+        set(BMN_INTERNAL_NAME "${target}")
+        set(BMN_ORIGINAL_FILENAME "${original_filename}")
+        set(_rc_out "${CMAKE_CURRENT_BINARY_DIR}/win/${target}_meta.rc")
+        configure_file(
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/win/bmn_meta.rc.in"
+            "${_rc_out}"
+            @ONLY
+        )
+        target_sources(${target} PRIVATE
+            "${_rc_out}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/win/bmn_asinvoker.manifest"
+        )
+    endif()
+endfunction()

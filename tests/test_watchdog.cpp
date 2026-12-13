@@ -170,17 +170,26 @@ void test_zstd_atomic_io() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    bool skip_gpu = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--no-gpu") == 0) {
+            skip_gpu = true;
+        }
+    }
+
     test_vram_guard();
     test_pinned_and_ram_guard();
     test_disk_guard();
     test_thermal_policy();
     test_types_constants();
-    test_live_watchdog();
+    if (!skip_gpu) {
+        test_live_watchdog();
+    }
     test_zstd_atomic_io();
 
     if (g_failures == 0) {
-        std::printf("[TEST_WATCHDOG] ALL TESTS PASSED.\n");
+        std::printf("[TEST_WATCHDOG] ALL TESTS PASSED%s.\n", skip_gpu ? " (--no-gpu)" : "");
         return 0;
     }
     std::fprintf(stderr, "[TEST_WATCHDOG] %d FAILURE(S).\n", g_failures);

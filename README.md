@@ -65,7 +65,7 @@ The uniform deal space $\Omega = \mathcal{M} \times \mathcal{V}$ ($\frac{52!}{36
 ### 3. Persistent `Q=8` Warp-Refill CUDA Kernel (`544` SASS Insns, `0` Spills, `100%` Occupancy)
 In BMN, typical deals end in 20–40 tricks while rare tails run 300+ tricks, causing naive batch kernels to stall ~80% of warp lanes.
 - **Short `Q=8` bursts + 64-slot shared ring:** Each lane advances at most 8 tricks per outer loop; finished lanes vote via `__ballot_sync` and immediately pop fresh deals from a **64-slot per-warp `__shared__` ring buffer** (`9,216 B`/block), refilled in lockstep by all 32 warp lanes directly on-GPU.
-- **Dual-specialized `1-in-32` open-science telemetry:** `bench_stream_kernel<false>` executes 31/32 slices (`544` SASS insns, `40` regs, `9,216 B` smem, turns-free hot path); `bench_stream_kernel<true>` executes 1/32 slices (`9,472 B` smem, bit-31 `active_is_p1` tracking, 32-bin histogram), measuring exact full-deck stats at `< 0.2%` overhead.
+- **Dual-specialized `1-in-32` open-science telemetry:** `bench_stream_kernel<false>` executes 31/32 slices (`544` SASS insns, `40` regs, `9,216 B` smem, turns-free hot path); `bench_stream_kernel<true>` executes 1/32 slices (`9,552 B` smem, bit-31 `active_is_p1` tracking, `v1.1` 52-bin histogram `0..510+` with `[320, 500]` `gpu_tail_lambda_hat`), measuring exact full-deck stats at `< 0.2%` overhead.
 - **Two-stage fast/slow split:** GPU advances up to `T_fast = 2,048` tricks without cycle overhead; any deal still alive at 2,048 is exported to the CPU queue for exact **91-bit Brent cycle detection** up to `T_max = 1,048,576`.
 - **Multi-arch fatbin:** Compiles natively for **`sm_75, sm_80, sm_86, sm_89, sm_90, sm_100, sm_120`** + `compute_120` PTX with **`0` local-memory/register spills** and **`100%` SM occupancy** (`40` regs on `sm_80..100`).
 
@@ -73,11 +73,12 @@ In BMN, typical deals end in 20–40 tricks while rare tails run 300+ tricks, ca
 Whenever the GPU discovers a finite deal with $T \ge T_{\text{cut}}$ (e.g. `260` tricks), an async CPU worker pool advances 8 tricks (`S_8`) and runs collision-free breadth-first backward expansion using the exact inverse trick operator `Prev` with $O(1)$ `r`-pruning (`src/core/prev_operator.cpp`, `src/core/spine_harvester.cpp`) to harvest every `26/26` Garden-of-Eden root feeding that tail.
 - **Raw yield vs. record-lifting multiplier:** Raw `S_8` harvesting yields **`69.34` canonical `26/26` deals per qualifying seed** (`564.66B / 8.144B` seeds; `280.84` `Prev` nodes/seed, `0` within-tree duplicates), whereas the record-lifting cross-section multiplier $G(T_{\text{cut}}) = 1 + 0.032 \times (1165 - T_{\text{cut}}) \approx \mathbf{30\times}$ (extrapolated to `1,165`) measures spine-depth amplification.
 - **Empirical `8.144B`-seed validation (`W00` `hunter_stats.txt`):** $\mathbb{E}[\Delta T]\,\hat{\lambda}^2 = 26.412 \times 0.034841^2 = \mathbf{0.03206}$/trick; matched `S_8` vs. raw-tail survival ratios track $1 + 0.032(T - 260)$ across every century from `300` to `900`: **`2.28×` (`300+`), `5.48×` (`400+`), `8.69×` (`500+`), `11.89×` (`600+`), `15.06×` (`700+`), `17.88×` (`800+`), and `20.77×` (`900+`)** (assuming constant raw $\hat{\lambda} = 0.034841$ above `T = 300`).
+- **CPU `50,000`-seed `S_8` audit:** `3,461,882 / 3,461,882` = **`100.0000%`** unique canonical `26/26` deals across all 50k seeds, **`100%`** leaf forward match (`0` mismatches), `hits26/seed` median `53` (IQR `30–91`), and **`215.1k deals/s`** (`4.65 µs/seed` wall on 4 P-cores).
 - **Optimal CPU-knee sizing:** First-run calibration measures `(R_gpu, C_cpu)` and solves $T_{\text{cut}}^* = \text{clamp}(\text{round\_even}(260 + \ln((R_{\text{gpu}} \cdot 1.4546\times 10^{-4}) / (u \cdot C_{\text{cpu}})) / 0.034735), 240, 320)$ ($u = 0.50$ desktop / $0.35$ laptop), leaving 2 logical threads free on non-hybrid CPUs for CUDA host sync.
 - **Measured throughput (RTX 4060 Laptop 35W):** **`~460M` raw games/s → `~1.19 × 10^15` effective games/day** (~2.9 days per Nessler-equivalent solo; scales linearly across an offline fleet).
 
 ### 5. Zero-Install Offline Fleet & 0-Risk Hardware Guardrails
-- **Zero-dependency `/MT` binary:** `bmn_hunter.exe` and `bmn_bench.exe` link `cudart_static` + static CRT and load `nvml.dll` / `advapi32!SystemFunction036` dynamically — **`KERNEL32.dll` ONLY** in PE imports, zero compile-path/PII strings, zero admin rights.
+- **Zero-dependency `/MT` binary:** `bmn_hunter.exe` and `bmn_bench.exe` link `cudart_static` + static CRT, embed `1.1.0.0` PE `VERSIONINFO` + `asInvoker` manifest, and load `nvml.dll` / `advapi32!SystemFunction036` dynamically — **`KERNEL32.dll` ONLY** in PE imports, zero compile-path/PII strings, zero admin rights.
 - **Zero-overlap offline seeding & atomic resume:** Universal kits ship `worker_id=AUTO` and auto-assign a stable random `W_XXXXXX` ID on first run, mixed with a 64-bit OS-entropy `session_salt` via domain-separated `SplitMix64`. Atomic `.tmp` + `MoveFileExA` checkpoints (`hunter_ckpt.txt` + checksummed `BMNS v1` `hunter_state.bin` + `hunter_stats.txt`) resume seamlessly across restarts.
 - **0-risk GPU safety:** Zero `nvmlDeviceSet*` calls (`~13 MiB` VRAM), mandatory live NVML thermal sensor, pre-launch `< 78°C` check, VBIOS-aware soft/hard caps (`<= 80°C`/`84°C` desktop, `83°C` laptop, `72°C`/`78°C` `--quiet` mode, `slowdown - 6°C`), immediate abort on `HwThermal`/`HwPowerBrake` or laptop AC unplug, `< 900 ms` WDDM TDR halving, and `CTRL_CLOSE_EVENT` graceful checkpointing.
 - **3-layer verification:** Startup GPU-vs-CPU self-test (`Nessler 1,164/8,344`, `Casella p=62`, `1,000` random deals), inline dual-engine verification (`bitboard64` + `ref_sim`) on every logged peak / `WORLD_RECORD_CANDIDATE.txt` / `INFINITE_CYCLE_FOUND.txt`, and standalone `bmn_final_verify.exe`.
@@ -105,7 +106,7 @@ Before converging on uniform `Q=8` GPU streaming + `S_8` `Prev` harvesting, six 
 - Windows 10/11 64-bit, Visual Studio 2022 (`cl.exe` + CMake + Ninja), NVIDIA CUDA Toolkit 13.x (`nvcc`, `cudart_static`), NVIDIA Driver R580+ (CUDA 13.0+).
 
 ### CMake Build Commands
-Default builds compile only the active core engines, unit tests, and portable fleet targets (`-DBMN_BUILD_RESEARCH=OFF`). Pass `-Research` (or `-DBMN_BUILD_RESEARCH=ON`) to also build archived exploratory tools (`src/research/`).
+Default builds compile only the active core engines, unit tests, and portable fleet targets (`-DBMN_BUILD_RESEARCH=OFF`). Pass `-Research` (or `-DBMN_BUILD_RESEARCH=ON`) to also build archived exploratory tools (`src/research/`). Licensed under MIT (`LICENSE`); automated releases build, verify, and optionally Authenticode-sign via GitHub Actions + SignPath Foundation (`.github/workflows/release.yml`, `.github/SIGNPATH_SETUP.md`).
 
 ```powershell
 # Default Release build (core + portable fleet + active unit tests)
@@ -136,7 +137,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1 `
 
 **Contributor return files** (drop into `dist\fleet_reports\<WorkerID>\`):
 - **`hunter_summary.txt`** — Hours, raw & effective evals, avg temp/power, and top deal (Discord-ready).
-- **`hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 32-bin histogram, `S_8` milestones) for fleet-wide pooling.
+- **`hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 52-bin `0..510+` histogram, `S_8` milestones) for fleet-wide pooling.
 - **`hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests, `verify=EXACT`).
 - **`WORLD_RECORD_CANDIDATE.txt`** / **`INFINITE_CYCLE_FOUND.txt`** — Only created on a `>= 1,000`/record hit or verified infinite cycle.
 - *(Keep `hunter_ckpt.txt`, `hunter_state.bin`, `hunter_config.txt` locally for seamless resume.)*

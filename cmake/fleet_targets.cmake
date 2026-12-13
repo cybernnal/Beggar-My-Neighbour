@@ -67,6 +67,7 @@ target_link_libraries(bmn_bench PRIVATE
     bmn_bench_kernel
     CUDA::cudart_static
 )
+bmn_apply_win_metadata(bmn_bench "Beggar-My-Neighbour (BMN) GPU/CPU Benchmark" "bmn_bench.exe")
 
 add_executable(bmn_hunter
     src/hunter/hunter_main.cpp
@@ -102,3 +103,4 @@ target_link_libraries(bmn_hunter PRIVATE
     bmn_bench_kernel
     CUDA::cudart_static
 )
+bmn_apply_win_metadata(bmn_hunter "Beggar-My-Neighbour (BMN) World-Record Hunter" "bmn_hunter.exe")

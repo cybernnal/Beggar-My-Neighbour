@@ -247,10 +247,28 @@ int main(int argc, char** argv) {
 #else
     uint32_t h1_count = 200u;
 #endif
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (std::strcmp(argv[i], "--h1-count") == 0) {
+    bool     run_s8_audit  = false;
+    uint32_t audit_count   = 50000u;
+    uint32_t audit_threads = 0u;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--h1-count") == 0 && i + 1 < argc) {
             h1_count = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+        } else if (std::strcmp(argv[i], "--s8-audit") == 0) {
+            run_s8_audit = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                audit_count = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+            }
+        } else if (std::strcmp(argv[i], "--audit-threads") == 0 && i + 1 < argc) {
+            audit_threads = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
         }
+    }
+
+    if (run_s8_audit) {
+        const auto s8 = bmn_test::run_s8_statistical_audit(audit_count, audit_threads);
+        check(s8.deals == audit_count && s8.bad_seeds == 0u, "S8 audit seed count clean");
+        check(s8.leaves_checked == s8.total_hits26 && s8.leaves_passed == s8.leaves_checked &&
+              s8.mismatches == 0u, "S8 audit 100% leaf forward verification");
+        return (g_failures == 0) ? 0 : 1;
     }
 
     test_expand_prev_fast_equivalence();

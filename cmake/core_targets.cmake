@@ -3,6 +3,10 @@
 add_library(bmn_watchdog STATIC src/core/watchdog.cpp)
 target_include_directories(bmn_watchdog PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(bmn_watchdog PUBLIC CUDA::cudart_static CUDA::nvml)
+if(MSVC)
+    target_link_libraries(bmn_watchdog PUBLIC delayimp.lib)
+    target_link_options(bmn_watchdog INTERFACE /DELAYLOAD:nvml.dll)
+endif()
 bmn_apply_host_flags(bmn_watchdog)
 
 add_library(bmn_zstd_io STATIC src/core/zstd_io.cpp)
@@ -38,6 +42,7 @@ add_executable(bmn_final_verify src/core/final_verify_main.cpp)
 target_include_directories(bmn_final_verify PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(bmn_final_verify PRIVATE bmn_final_verify_lib)
 bmn_apply_host_flags(bmn_final_verify)
+bmn_apply_win_metadata(bmn_final_verify "Beggar-My-Neighbour (BMN) Independent Deal Verifier" "bmn_final_verify.exe")
 
 # Active Unit Tests
 add_executable(test_watchdog tests/test_watchdog.cpp)
