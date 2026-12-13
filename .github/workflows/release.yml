@@ -30,7 +30,7 @@ jobs:
         with:
           cuda: '13.3.1'
           method: 'network'
-          sub-packages: '["nvcc", "cudart", "crt", "nvml_dev"]'
+          sub-packages: '["nvcc", "nvvm", "cudart", "crt", "cccl", "nvml_dev"]'
           use-github-cache: 'false'
           use-local-cache: 'false'
 
