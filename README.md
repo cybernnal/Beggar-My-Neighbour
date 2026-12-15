@@ -16,19 +16,19 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `100.08T` raw GPU evals / `3.00e15` effective games over `61.70h` at `~460 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
+*(Zero Nessler seeding; `W00` at `126.95T` raw GPU evals / `3.80e15` effective games (`108.7%` Nessler-eq) over `77.93h` at `~460 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
 | **1,098** | **7,972** | P2 | `--J---QJ-Q--K--K-----A-K--` | `--------Q--A----A-Q-AJ-J-K` |
 | **1,064** | 7,615 | P2 | `--K--Q-A----------JA--K--J` | `-----QKAJJQA-----K--Q-----` |
+| **1,017** | 7,381 | P2 | `--QJ--J---KA-A-Q--Q------J` | `--K-Q-K-----A---A-JK------` |
 | **1,003** | 7,157 | P1 | `-A--KK----Q--Q--KQJ--A--QJ` | `--------AJ-K-------JA-----` |
 | **985** | 7,031 | P2 | `--KA-K---Q---A-----Q--J-QJ` | `------AK-A--------K--JJ--Q` |
 | **978** | 6,944 | P2 | `-----QJ--K--------Q-J--Q-J` | `---K--K-A-K-A--AJQ----A---` |
-| **955** | 6,836 | P1 | `--A-------------KA-A-J----` | `---Q--JKKQ---J--Q-K--QJ--A` |
 
-- **Empirical full-deck stats (`2.935T` exact sampled games):** mean = **`34.4858`** tricks / **`254.6971`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `50.000%` across `13.64B` `>= 260`-trick tails); exponential decay $\hat{\lambda} = 0.034842$ (`200..300`) and **`0.034844`** (`320..500`, live 52-bin tail).
-- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `27,674,917 / 1,162,040 / 45,139 / 1,631 / 55 / 3`.
+- **Empirical full-deck stats (`3.776T` exact sampled games):** mean = **`34.4858`** tricks / **`254.6971`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to `50.000%` across `17.54B` `>= 260`-trick tails); exponential decay $\hat{\lambda} = 0.034841$ (`200..300`) and **`0.034832`** (`320..500`, live 52-bin tail).
+- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `35,599,379 / 1,494,910 / 58,047 / 2,093 / 66 / 4`.
 
 ---
 
@@ -42,7 +42,7 @@ Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[G
 
 | Worker | Contributor | GPU | Measured Throughput | Verified Best Deal |
 |---|---|---|---:|---|
-| **`W00`** | Tom Billard | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2; `3` deals `>= 1,000`) |
+| **`W00`** | Tom Billard | NVIDIA GeForce RTX 4060 Laptop (35W) | `~460.0 M/s` raw (`~1.19e15` eff/day) | **`1,098` tricks / `7,972` turns** (P2; `4` deals `>= 1,000`) |
 | **`W01`** | Anonymous | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
 | **`W02`** | Anonymous | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
 
@@ -72,8 +72,8 @@ In BMN, typical deals end in 20–40 tricks while rare tails run 300+ tricks, ca
 
 ### 4. Async CPU `S_8` Reverse-Spine (`Prev`) Harvesting (`~30×` Effective Multiplier)
 Whenever the GPU discovers a finite deal with $T \ge T_{\text{cut}}$ (e.g. `260` tricks), an async CPU worker pool advances 8 tricks (`S_8`) and runs collision-free breadth-first backward expansion using the exact inverse trick operator `Prev` with $O(1)$ `r`-pruning (`src/core/prev_operator.cpp`, `src/core/spine_harvester.cpp`) to harvest every `26/26` Garden-of-Eden root feeding that tail.
-- **Raw yield vs. record-lifting multiplier:** Raw `S_8` harvesting yields **`69.34` canonical `26/26` deals per qualifying seed** (`945.50B / 13.64B` seeds; `280.84` `Prev` nodes/seed, `0` within-tree duplicates), whereas the record-lifting cross-section multiplier $G(T_{\text{cut}}) = 1 + 0.032 \times (1165 - T_{\text{cut}}) \approx \mathbf{30\times}$ (extrapolated to `1,165`) measures spine-depth amplification.
-- **Empirical `13.64B`-seed validation (`W00` `reports/hunter_stats.txt`):** $\mathbb{E}[\Delta T]\,\hat{\lambda}^2 = 26.412 \times 0.034842^2 = \mathbf{0.03206}$/trick; matched `S_8` vs. raw-tail survival ratios track $1 + 0.032(T - 260)$ across every century from `300` to `900`: **`2.28×` (`300+`), `5.49×` (`400+`), `8.69×` (`500+`), `11.89×` (`600+`), `15.06×` (`700+`), `17.74×` (`800+`), and `19.50×` (`900+`)**, with constant raw $\hat{\lambda}$ directly verified out to `T = 500` (`0.034844`).
+- **Raw yield vs. record-lifting multiplier:** Raw `S_8` harvesting yields **`69.34` canonical `26/26` deals per qualifying seed** (`1.216T / 17.54B` seeds; `280.84` `Prev` nodes/seed, `0` within-tree duplicates), whereas the record-lifting cross-section multiplier $G(T_{\text{cut}}) = 1 + 0.032 \times (1165 - T_{\text{cut}}) \approx \mathbf{30\times}$ (extrapolated to `1,165`) measures spine-depth amplification.
+- **Empirical `17.54B`-seed validation (`W00` `reports/hunter_stats.txt`):** $\mathbb{E}[\Delta T]\,\hat{\lambda}^2 = 26.412 \times 0.034841^2 = \mathbf{0.03206}$/trick; matched `S_8` vs. raw-tail survival ratios track $1 + 0.032(T - 260)$ across every century from `300` to `900`: **`2.28×` (`300+`), `5.49×` (`400+`), `8.69×` (`500+`), `11.89×` (`600+`), `15.05×` (`700+`), `17.68×` (`800+`), and `18.18×` (`900+`)**, with constant raw $\hat{\lambda}$ directly verified out to `T = 500` (`0.034832`).
 - **CPU `50,000`-seed `S_8` audit:** `3,461,882 / 3,461,882` = **`100.0000%`** unique canonical `26/26` deals across all 50k seeds, **`100%`** leaf forward match (`0` mismatches), `hits26/seed` median `53` (IQR `30–91`), and **`215.1k deals/s`** (`4.65 µs/seed` wall on 4 P-cores).
 - **Optimal CPU-knee sizing:** First-run calibration measures `(R_gpu, C_cpu)` and solves $T_{\text{cut}}^* = \text{clamp}(\text{round\_even}(260 + \ln((R_{\text{gpu}} \cdot 1.4546\times 10^{-4}) / (u \cdot C_{\text{cpu}})) / 0.034735), 240, 320)$ ($u = 0.50$ desktop / $0.35$ laptop), leaving 2 logical threads free on non-hybrid CPUs for CUDA host sync.
 - **Measured throughput (RTX 4060 Laptop 35W):** **`~460M` raw games/s → `~1.19 × 10^15` effective games/day** (~2.9 days per Nessler-equivalent solo; scales linearly across an offline fleet).
