@@ -9,7 +9,8 @@ param(
     [int]$QuietMode = 0,
     [double]$MaxHours = 0.0,
     [int]$SoftTempC = 80,
-    [int]$HardTempC = 84
+    [int]$HardTempC = 84,
+    [int]$Quantum = 4
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +47,7 @@ quiet_mode=$QuietMode
 max_hours=$MaxHours
 soft_temp_c=$SoftTempC
 hard_temp_c=$HardTempC
+quantum=$Quantum
 "@
 [System.IO.File]::WriteAllText((Join-Path $StageDir "hunter_config.txt"), $cfgContent, [System.Text.Encoding]::ASCII)
 
@@ -134,6 +136,7 @@ Quick reassurance:
 Optional flags (if running from terminal):
   --hours N        Stop cleanly after N hours
   --quiet          Quiet/bedroom mode (72C soft / 78C hard)
+  --quantum N      GPU refill burst quantum (2, 4, 6, or 8)
   --recalibrate    Re-run the 25s hardware calibration
 '@
 [System.IO.File]::WriteAllText((Join-Path $StageDir "README_FRIEND.txt"), $readmeContent, [System.Text.Encoding]::ASCII)

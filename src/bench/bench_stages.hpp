@@ -134,15 +134,17 @@ inline SelfTestResult run_stage1_selftest() {
 }
 
 inline GpuSoakResult run_stage2_raw(BenchGpuCtx& ctx, const NvmlDyn& nvml,
-                                    bool is_desktop, double budget_sec, uint64_t& target_evals) {
+                                    bool is_desktop, double budget_sec, uint64_t& target_evals,
+                                    uint32_t quantum = kBenchQuantum) {
     GpuSoakResult r{};
     r.ran = true;
+    r.quantum = sanitize_quantum(quantum);
     if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, true, r.soft_throttles, r.note)) {
         r.hard_abort = true;
         return r;
     }
     BenchSliceResult sl{};
-    if (!bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, false)) {
+    if (!bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, false, r.quantum)) {
         r.hard_abort = true;
         return r;
     }
@@ -151,7 +153,7 @@ inline GpuSoakResult run_stage2_raw(BenchGpuCtx& ctx, const NvmlDyn& nvml,
     while (std::chrono::duration<double>(BenchClock::now() - t0).count() < budget_sec) {
         const bool sample_stats = ((r.slices & 31u) == 0u);
         if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, false, r.soft_throttles, r.note) ||
-            !bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, sample_stats)) {
+            !bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, sample_stats, r.quantum)) {
             r.hard_abort = true;
             break;
         }

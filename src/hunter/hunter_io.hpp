@@ -248,11 +248,12 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, c
     std::string out;
     out.reserve(2048u);
     out += "# BMN Offline Fleet Summary (Zero-PII)\n";
+    const uint32_t active_q = bench::sanitize_quantum(cfg.quantum);
     bench::appendf(out, "worker_id=%s\nrun_index=%llu\nsession_salt=%016llx\ngpu=%s\ndriver_version=%s\n"
-                        "cpu_brand=%s\nform_factor=%s\nquiet_mode=%d\nt_cut=%u\nthreads=%u\n",
+                        "cpu_brand=%s\nform_factor=%s\nquiet_mode=%d\nt_cut=%u\nthreads=%u\nquantum=%u\n",
                    sanitize_worker_id(ck.worker_id).c_str(), static_cast<unsigned long long>(ck.run_index),
                    static_cast<unsigned long long>(ck.session_salt), gpu_name, drv_ver, sys.cpu_brand.c_str(),
-                   sys.is_desktop ? "Desktop" : "Laptop", cfg.quiet_mode ? 1 : 0, active_t_cut, active_threads);
+                   sys.is_desktop ? "Desktop" : "Laptop", cfg.quiet_mode ? 1 : 0, active_t_cut, active_threads, active_q);
     bench::appendf(out, "total_wall_sec=%.2f\ntotal_hours=%.4f\ntotal_raw_evals=%llu\ntotal_eff_evals=%llu\n"
                         "nessler_eq_pct=%.4f\nsess_raw_mps=%.2f\nsess_eff_per_day=%.3e\nsess_s8_deals=%llu\n"
                         "sess_dropped=%llu\nsess_mismatches=%llu\nsess_cycles=%llu\navg_temp_c=%.1f\npeak_temp_c=%u\n"
@@ -278,8 +279,8 @@ inline bool write_hunter_summary(const char* path, const HunterCheckpoint& ck, c
                    sanitize_worker_id(ck.worker_id).c_str(), gpu_name, sys.cpu_brand.c_str(),
                    total_hours, static_cast<double>(ck.total_raw_evals) / 1.0e9,
                    static_cast<double>(ck.total_eff_evals) / 1.0e15, nessler_pct);
-    bench::appendf(out, "Rate: %.1f M/s (%.2fe15/day @ T%u %uT%s) | %.1fC avg (%uC pk) %.0fW | drop=%llu mism=%llu\n",
-                   sess_raw_mps, sess_eff_per_day / 1.0e15, active_t_cut, active_threads,
+    bench::appendf(out, "Rate: %.1f M/s (%.2fe15/day @ T%u %uT Q%u%s) | %.1fC avg (%uC pk) %.0fW | drop=%llu mism=%llu\n",
+                   sess_raw_mps, sess_eff_per_day / 1.0e15, active_t_cut, active_threads, active_q,
                    cfg.quiet_mode ? " QUIET" : "", acc.avg_temp_c(), acc.temp_peak, acc.avg_power_w(),
                    static_cast<unsigned long long>(sess_dropped), static_cast<unsigned long long>(sess_mism));
     bench::appendf(out, "Stats: avg %.2f tricks / %.1f turns (P1 %.2f%%) | 500+..1000+: %llu/%llu/%llu/%llu/%llu/%llu\n",

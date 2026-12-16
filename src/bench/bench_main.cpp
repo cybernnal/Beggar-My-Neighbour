@@ -26,10 +26,12 @@ using namespace bmn::bench;
 
 CombinedSoakResult run_stage4_combined(BenchGpuCtx& ctx, const NvmlDyn& nvml, const SysInfo& sys,
                                        const CpuBenchResult& cpu, uint32_t t_cut,
-                                       double raw_mps_ref, double budget_sec, uint64_t target_evals) {
+                                       double raw_mps_ref, double budget_sec, uint64_t target_evals,
+                                       uint32_t quantum = kBenchQuantum) {
     CombinedSoakResult r{};
     r.ran = true;
     r.t_cut = t_cut;
+    r.quantum = sanitize_quantum(quantum);
     r.cpu_threads = std::max(1u, cpu.rec_threads);
     r.use_smt = cpu.use_smt;
     const auto& pins = cpu.use_smt ? sys.topo.all_p_ids : sys.topo.phys_p_ids;
@@ -101,7 +103,7 @@ CombinedSoakResult run_stage4_combined(BenchGpuCtx& ctx, const NvmlDyn& nvml, co
     }
     while (!r.hard_abort && std::chrono::duration<double>(BenchClock::now() - t0).count() < budget_sec) {
         if (!check_thermal_and_ac(nvml, r.nvml, sys.is_desktop, false, r.soft_throttles, r.note) ||
-            !bench_gpu_run_slice(ctx, target_evals, t_cut, kBenchFastCutoff, true, sl, r.note)) {
+            !bench_gpu_run_slice(ctx, target_evals, t_cut, kBenchFastCutoff, true, sl, r.note, false, r.quantum)) {
             r.hard_abort = true;
             break;
         }
@@ -142,8 +144,10 @@ CombinedSoakResult run_stage4_combined(BenchGpuCtx& ctx, const NvmlDyn& nvml, co
 
 // Isolated behind noinline so bitboard intrinsics cannot hoist ahead of main()'s CPUID ISA guard.
 __declspec(noinline) int run_all_stages(BenchReportData& data, NvmlDyn& nvml,
-                                        double gpu_sec, uint32_t cpu_deals) {
-    std::printf("[Stage 0/4] Probing CPU, RAM, power, NVML & CUDA...\n");
+                                        double gpu_sec, uint32_t cpu_deals, uint32_t quantum) {
+    const uint32_t q = sanitize_quantum(quantum);
+    data.quantum = q;
+    std::printf("[Stage 0/4] Probing CPU, RAM, power, NVML & CUDA (Q=%u)...\n", q);
     std::fflush(stdout);
     data.gpu = probe_and_select_gpu(data.nvml_info.driver_version);
     if (data.gpu.available) {
@@ -183,10 +187,10 @@ __declspec(noinline) int run_all_stages(BenchReportData& data, NvmlDyn& nvml,
     }
 
     if (ctx_ready) {
-        std::printf("[Stage 2/4] Running %.0fs raw GPU Q=8 stream on %s...\n",
-                    gpu_sec, data.gpu.selected.name.c_str());
+        std::printf("[Stage 2/4] Running %.0fs raw GPU Q=%u stream on %s...\n",
+                    gpu_sec, q, data.gpu.selected.name.c_str());
         std::fflush(stdout);
-        data.gpu_soak = run_stage2_raw(ctx, nvml, data.sys.is_desktop, gpu_sec, target_evals);
+        data.gpu_soak = run_stage2_raw(ctx, nvml, data.sys.is_desktop, gpu_sec, target_evals, q);
     }
 
     std::printf("[Stage 3/4] Running CPU S_8 reverse-spine benchmark (%u deals, T >= 220)...\n", cpu_deals);
@@ -197,11 +201,11 @@ __declspec(noinline) int run_all_stages(BenchReportData& data, NvmlDyn& nvml,
     if (ctx_ready && !data.gpu_soak.hard_abort && !bench_stop_flag().load(std::memory_order_relaxed)) {
         std::string err;
         if (upload_fresh_seeds(ctx, 0x202612130002ULL, err)) {
-            std::printf("[Stage 4/4] Running %.0fs combined async GPU+CPU soak (T_cut=%u, %uT)...\n",
-                        gpu_sec, data.proj_raw.t_cut, data.cpu_bench.rec_threads);
+            std::printf("[Stage 4/4] Running %.0fs combined async GPU+CPU soak (T_cut=%u, %uT, Q=%u)...\n",
+                        gpu_sec, data.proj_raw.t_cut, data.cpu_bench.rec_threads, q);
             std::fflush(stdout);
             data.combined  = run_stage4_combined(ctx, nvml, data.sys, data.cpu_bench, data.proj_raw.t_cut,
-                                                 data.gpu_soak.raw_mps, gpu_sec, target_evals);
+                                                 data.gpu_soak.raw_mps, gpu_sec, target_evals, q);
             data.proj_comb = compute_projection(data.sys.is_desktop, data.combined.raw_mps,
                                                 data.cpu_bench.rec_deals_s, data.proj_raw.t_cut);
         } else {
@@ -229,12 +233,15 @@ int main(int argc, char** argv) {
     SetConsoleCtrlHandler(bench_ctrl_handler, TRUE);
     double gpu_sec = 20.0;
     uint32_t cpu_deals = 10000u;
+    uint32_t quantum = kBenchQuantum;
     for (int i = 1; i + 1 < argc; ++i) {
         if (std::strcmp(argv[i], "--gpu-sec") == 0)   gpu_sec = std::max(1.0, std::atof(argv[++i]));
-        if (std::strcmp(argv[i], "--cpu-deals") == 0) cpu_deals = std::max(100u, static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)));
+        else if (std::strcmp(argv[i], "--cpu-deals") == 0) cpu_deals = std::max(100u, static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)));
+        else if (std::strcmp(argv[i], "--quantum") == 0)   quantum = sanitize_quantum(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)));
     }
 
     BenchReportData data{};
+    data.quantum = quantum;
     data.sys = probe_system_info();
     NvmlDyn nvml;
     data.nvml_loaded = nvml.init();
@@ -247,7 +254,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[ERROR] %s\n", data.fatal_note.c_str());
         rc = 1;
     } else {
-        rc = run_all_stages(data, nvml, gpu_sec, cpu_deals);
+        rc = run_all_stages(data, nvml, gpu_sec, cpu_deals, quantum);
     }
 
     const std::string report = format_bench_report(data);

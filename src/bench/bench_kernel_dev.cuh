@@ -153,7 +153,7 @@ __device__ __forceinline__ void emit_bench_hit(
 }
 
 static_assert(kBenchBlockThreads == 256u && kBenchHistBins <= kBenchBlockThreads, "StatsBuf assumes <=256 bins");
-template <bool kCollectStats>
+template <bool kCollectStats, uint32_t kQuantum>
 __global__ void __launch_bounds__(kBenchBlockThreads, BMN_BENCH_MIN_BLKS)
 bench_stream_kernel(BenchSliceCfg cfg) {
     __shared__ uint32_t s_rMLo[kWarpsPerBlk][64], s_rMHi[kWarpsPerBlk][64], s_rV[kWarpsPerBlk][64];
@@ -234,7 +234,7 @@ bench_stream_kernel(BenchSliceCfg cfg) {
         }
         if (__all_sync(0xFFFFFFFFu, tricks == kDoneState)) break;
         if (tricks < kNeedState) {
-            for (uint32_t q = 0u; q < kBenchQuantum; ++q) {
+            for (uint32_t q = 0u; q < kQuantum; ++q) {
                 if (!step_trick_stage1<kCollectStats, kCollectStats>(mA, vA, lA, vbA, mO, vO, lO, vbO, turns)) {
                     if (tricks >= cfg.t_cut) {
                         emit_bench_hit(cfg.d_hits, cfg.d_hit_count, cfg.hit_cap, s_oMLo[tid], s_oMHi[tid],

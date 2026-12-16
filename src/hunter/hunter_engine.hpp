@@ -99,10 +99,11 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     std::vector<uint32_t> pins;
     const uint32_t n_workers = choose_hunter_threads(sys.topo, cfg, pins);
     uint32_t cur_t_cut = cfg.t_cut;
+    const uint32_t active_q = bench::sanitize_quantum(cfg.quantum);
     const double budget_sec = (max_sec_override > 0.0) ? max_sec_override : (cfg.max_hours * 3600.0);
     const auto lim = compute_hunter_limits(nvml.info(), sys.is_desktop, cfg);
-    std::printf("[Hunt] GPU=%s | %uT (%s) | T_cut=%u | soft=%uC hard=%uC%s | budget=%s | Ctrl+C to stop & save\n",
-                gpu.selected.name.c_str(), n_workers, cfg.use_smt ? "SMT" : "phys", cur_t_cut,
+    std::printf("[Hunt] GPU=%s | %uT (%s) | T_cut=%u | Q=%u | soft=%uC hard=%uC%s | budget=%s | Ctrl+C to stop & save\n",
+                gpu.selected.name.c_str(), n_workers, cfg.use_smt ? "SMT" : "phys", cur_t_cut, active_q,
                 lim.soft_c, lim.hard_c, cfg.quiet_mode ? " [QUIET]" : "",
                 (budget_sec > 0.0) ? (std::to_string(static_cast<uint64_t>(budget_sec)) + "s").c_str() : "unlimited");
     std::fflush(stdout);
@@ -234,7 +235,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         a_temp_now.store(last_temp_c, std::memory_order_relaxed);
         a_pwr_mw.store(static_cast<uint32_t>(last_power_w * 1000.0), std::memory_order_relaxed);
         const bool sample_stats = ((slice_idx++ & 31ULL) == 0ULL);
-        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason, sample_stats)) {
+        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason, sample_stats, active_q)) {
             gpu_err = true; break;
         }
         sess_raw += sl.evals_done;

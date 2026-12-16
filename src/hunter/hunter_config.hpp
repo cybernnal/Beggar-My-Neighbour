@@ -43,6 +43,7 @@ struct HunterConfig {
     double      max_hours   = 0.0; // 0.0 = unlimited
     uint32_t    soft_temp_c = 80u;
     uint32_t    hard_temp_c = 84u;
+    uint32_t    quantum     = bench::kBenchQuantum;
 };
 
 struct HunterCheckpoint {
@@ -74,14 +75,12 @@ inline uint64_t mix64(uint64_t x) {
     x = (x ^ (x >> 27u)) * 0x94D049BB133111EBULL;
     return x ^ (x >> 31u);
 }
-
 inline std::string trim_ws(std::string s) {
     auto ws = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
     while (!s.empty() && ws(s.front())) s.erase(s.begin());
     while (!s.empty() && ws(s.back())) s.pop_back();
     return s;
 }
-
 inline std::string sanitize_worker_id(const std::string& raw) {
     std::string out;
     for (char c : raw) {
@@ -92,11 +91,7 @@ inline std::string sanitize_worker_id(const std::string& raw) {
     }
     return out.empty() ? "W00" : out;
 }
-
-inline bool is_auto_worker_id(const std::string& id) {
-    return id.empty() || id == "AUTO" || id == "auto";
-}
-
+inline bool is_auto_worker_id(const std::string& id) { return id.empty() || id == "AUTO" || id == "auto"; }
 inline uint64_t hash_worker_id(const std::string& wid) {
     uint64_t h = 14695981039346656037ULL;
     for (unsigned char c : wid) { h ^= c; h *= 1099511628211ULL; }
@@ -173,6 +168,7 @@ inline bool load_hunter_config(const char* path, HunterConfig& cfg) {
         else if (k == "max_hours")   cfg.max_hours   = std::max(0.0, std::atof(v.c_str()));
         else if (k == "soft_temp_c") cfg.soft_temp_c = std::max(60u, std::min(82u, static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10))));
         else if (k == "hard_temp_c") cfg.hard_temp_c = std::max(65u, std::min(85u, static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10))));
+        else if (k == "quantum")     cfg.quantum     = bench::sanitize_quantum(static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10)));
     }
     return true;
 }
@@ -182,9 +178,10 @@ inline bool save_hunter_config(const char* path, const HunterConfig& cfg) {
     std::snprintf(buf, sizeof(buf),
                   "# BMN Offline Portable Hunter Config (zero PII)\n"
                   "worker_id=%s\ncalibrated=%d\nt_cut=%u\nthreads=%u\nuse_smt=%d\n"
-                  "quiet_mode=%d\nmax_hours=%.2f\nsoft_temp_c=%u\nhard_temp_c=%u\n",
+                  "quiet_mode=%d\nmax_hours=%.2f\nsoft_temp_c=%u\nhard_temp_c=%u\nquantum=%u\n",
                   sanitize_worker_id(cfg.worker_id).c_str(), cfg.calibrated ? 1 : 0, cfg.t_cut, cfg.threads,
-                  cfg.use_smt ? 1 : 0, cfg.quiet_mode ? 1 : 0, cfg.max_hours, cfg.soft_temp_c, cfg.hard_temp_c);
+                  cfg.use_smt ? 1 : 0, cfg.quiet_mode ? 1 : 0, cfg.max_hours, cfg.soft_temp_c, cfg.hard_temp_c,
+                  bench::sanitize_quantum(cfg.quantum));
     return atomic_write_text(path, buf);
 }
 

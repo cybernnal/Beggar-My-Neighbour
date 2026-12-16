@@ -35,6 +35,8 @@ struct CliOverrides {
     uint32_t    t_cut       = 0u;
     bool        has_threads = false;
     uint32_t    threads     = 0u;
+    bool        has_quantum = false;
+    uint32_t    quantum     = bmn::bench::kBenchQuantum;
 };
 
 std::atomic<bool> g_shutdown_done{false};
@@ -69,6 +71,9 @@ void parse_cli(int argc, char** argv, CliOverrides& o) {
         } else if (std::strcmp(a, "--threads") == 0 && i + 1 < argc) {
             o.has_threads = true;
             o.threads = std::max(1u, std::min(32u, static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10))));
+        } else if (std::strcmp(a, "--quantum") == 0 && i + 1 < argc) {
+            o.has_quantum = true;
+            o.quantum = bmn::bench::sanitize_quantum(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)));
         }
     }
 }
@@ -78,7 +83,9 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
                           HunterConfig& cfg, const HunterConfig& file_cfg, std::string& err) {
     std::printf("[Calibration] First-run quick calibration (~20s, one-time)...\n");
     std::fflush(stdout);
+    const uint32_t q = bmn::bench::sanitize_quantum(cfg.quantum);
     bmn::bench::BenchReportData rep{};
+    rep.quantum = q; rep.gpu_soak.quantum = q;
     rep.sys = sys; rep.nvml_loaded = nvml.is_loaded(); rep.nvml_info = nvml.info(); rep.gpu = gpu;
 
     std::printf("[Calib 1/3] Bit-exact self-test (Nessler + Casella + 1,000 random)...\n");
@@ -91,8 +98,8 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
     }
 
     if (!bmn::bench::upload_fresh_seeds(ctx, generate_session_salt(), err)) return false;
-    std::printf("[Calib 2/3] 10s raw GPU stream on %s%s...\n",
-                gpu.selected.name.c_str(), cfg.quiet_mode ? " [QUIET]" : "");
+    std::printf("[Calib 2/3] 10s raw GPU Q=%u stream on %s%s...\n",
+                q, gpu.selected.name.c_str(), cfg.quiet_mode ? " [QUIET]" : "");
     std::fflush(stdout);
     rep.gpu_soak.ran = true;
     uint32_t cal_temp = 0u;
@@ -101,7 +108,7 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
     bmn::bench::BenchSliceResult sl{};
     if (!check_hunter_guards(nvml, rep.gpu_soak.nvml, sys.is_desktop, true, cfg,
                              rep.gpu_soak.soft_throttles, cal_temp, cal_pwr, rep.gpu_soak.note) ||
-        !bmn::bench::bench_gpu_run_slice(ctx, target_evals, 99999u, bmn::bench::kBenchFastCutoff, false, sl, rep.gpu_soak.note)) {
+        !bmn::bench::bench_gpu_run_slice(ctx, target_evals, 99999u, bmn::bench::kBenchFastCutoff, false, sl, rep.gpu_soak.note, false, q)) {
         rep.gpu_soak.hard_abort = true;
     } else {
         target_evals = bmn::bench::next_safe_slice(target_evals, sl.elapsed_ms);
@@ -109,7 +116,7 @@ bool run_auto_calibration(const bmn::bench::SysInfo& sys, const bmn::bench::Benc
         while (std::chrono::duration<double>(bmn::bench::BenchClock::now() - t0).count() < 10.0) {
             if (!check_hunter_guards(nvml, rep.gpu_soak.nvml, sys.is_desktop, false, cfg,
                                      rep.gpu_soak.soft_throttles, cal_temp, cal_pwr, rep.gpu_soak.note) ||
-                !bmn::bench::bench_gpu_run_slice(ctx, target_evals, 99999u, bmn::bench::kBenchFastCutoff, false, sl, rep.gpu_soak.note)) {
+                !bmn::bench::bench_gpu_run_slice(ctx, target_evals, 99999u, bmn::bench::kBenchFastCutoff, false, sl, rep.gpu_soak.note, false, q)) {
                 rep.gpu_soak.hard_abort = true;
                 break;
             }
@@ -214,6 +221,7 @@ __declspec(noinline) int run_hunter_app(const bmn::bench::SysInfo& sys, bmn::ben
         }
         if (cli.has_t_cut)   cfg.t_cut   = cli.t_cut;
         if (cli.has_threads) cfg.threads = cli.threads;
+        if (cli.has_quantum) cfg.quantum = cli.quantum;
         if (cli.set_quiet)   cfg.quiet_mode = true;
     }
     if (!cli.bench_only) rc = run_hunter_loop(sys, gpu, nvml, ctx, cfg, cli.max_sec);
@@ -257,16 +265,17 @@ int main(int argc, char** argv) {
     if (cli.has_hours)   cfg.max_hours  = cli.hours;
     if (cli.has_t_cut)   cfg.t_cut      = cli.t_cut;
     if (cli.has_threads) cfg.threads    = cli.threads;
+    if (cli.has_quantum) cfg.quantum    = cli.quantum;
     if (cfg.quiet_mode) {
         cfg.soft_temp_c = std::min(cfg.soft_temp_c, 72u);
         cfg.hard_temp_c = std::min(cfg.hard_temp_c, 78u);
     }
 
     std::printf("======================================================================\n"
-                "  Beggar-My-Neighbour (BMN) Offline Record Hunter (Worker %s)\n"
+                "  Beggar-My-Neighbour (BMN) Offline Record Hunter (Worker %s | Q=%u)\n"
                 "  Zero-PII | 0-Risk Thermal/AC/TDR Guards | Disjoint Hardware Seeding\n"
                 "======================================================================\n",
-                cfg.worker_id.c_str());
+                cfg.worker_id.c_str(), bmn::bench::sanitize_quantum(cfg.quantum));
     std::fflush(stdout);
     const int rc = run_hunter_app(sys, nvml, cfg, file_cfg, cli);
     g_shutdown_done.store(true, std::memory_order_release);

@@ -99,6 +99,7 @@ struct SelfTestResult {
 struct GpuSoakResult {
     bool            ran            = false;
     bool            hard_abort     = false;
+    uint32_t        quantum        = kBenchQuantum;
     double          wall_sec       = 0.0;
     uint32_t        slices         = 0u;
     uint64_t        evals_done     = 0ULL;
@@ -150,6 +151,7 @@ struct CombinedSoakResult {
     bool            ran            = false;
     bool            hard_abort     = false;
     uint32_t        t_cut          = 260u;
+    uint32_t        quantum        = kBenchQuantum;
     uint32_t        cpu_threads    = 0u;
     bool            use_smt        = false;
     double          wall_sec       = 0.0;
@@ -189,6 +191,7 @@ struct BenchReportData {
     bool               nvml_loaded = false;
     BenchGpuInfo       gpu{};
     bool               isa_ok      = true;
+    uint32_t           quantum     = kBenchQuantum;
     SelfTestResult     self_test{};
     GpuSoakResult      gpu_soak{};
     CpuBenchResult     cpu_bench{};

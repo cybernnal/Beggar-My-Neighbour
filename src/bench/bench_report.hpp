@@ -72,9 +72,10 @@ inline std::string format_bench_report(const BenchReportData& d) {
             gpu_label, s.is_desktop ? "Desktop" : "Laptop", drv_label,
             format_cuda_ver(d.gpu.driver_version).c_str(), s.cpu_brand.c_str(),
             s.topo.phys_p_count, s.topo.all_p_count, s.topo.is_hybrid ? " +E" : "");
-    appendf(out, "Raw: %.2f M/s (occ %.0f%%, %uC peak, %.1fW) | CPU S8: %.1fk/s (%s %uT) | "
+    const uint32_t q_active = d.gpu_soak.ran ? d.gpu_soak.quantum : d.quantum;
+    appendf(out, "Raw: %.2f M/s (Q%u, occ %.0f%%, %uC peak, %.1fW) | CPU S8: %.1fk/s (%s %uT) | "
                  "Comb @T%u: %.2f M/s (droop %+.1f%%, drop %llu, mism %llu)\n",
-            d.gpu_soak.raw_mps, occ_pct, d.gpu_soak.nvml.temp_peak, d.gpu_soak.nvml.avg_power_w(),
+            d.gpu_soak.raw_mps, q_active, occ_pct, d.gpu_soak.nvml.temp_peak, d.gpu_soak.nvml.avg_power_w(),
             d.cpu_bench.rec_deals_s / 1000.0, d.cpu_bench.use_smt ? "SMT" : "phys", d.cpu_bench.rec_threads,
             d.combined.ran ? d.combined.t_cut : proj.t_cut, d.combined.raw_mps, d.combined.droop_pct,
             static_cast<unsigned long long>(d.combined.dropped_hits),
@@ -129,9 +130,9 @@ inline std::string format_bench_report(const BenchReportData& d) {
                 g.name.c_str(), g.integrated ? "integrated" : "discrete", g.sm_major, g.sm_minor, g.sm_count,
                 g.clock_khz / 1000, g.mem_clock_khz / 1000, g.mem_bus_bits,
                 g.l2_cache_bytes / (1024.0 * 1024.0), g.vram_free_bytes / kGiB, g.vram_total_bytes / kGiB);
-        appendf(out, "  Launch Cfg  : carveout=%d%% | %d blks/SM (%.0f%% occ) | grid=%u blks (%u thr) | regs=%d smem=%uB lmem=%uB\n",
+        appendf(out, "  Launch Cfg  : carveout=%d%% | %d blks/SM (%.0f%% occ) | grid=%u blks (%u thr) | regs=%d smem=%uB lmem=%uB | Q=%u\n",
                 d.gpu.carveout_pct, d.gpu.active_blocks_per_sm, occ_pct, d.gpu.launch_blocks,
-                d.gpu.persistent_threads, d.gpu.kernel_regs, d.gpu.kernel_shared_bytes, d.gpu.kernel_local_bytes);
+                d.gpu.persistent_threads, d.gpu.kernel_regs, d.gpu.kernel_shared_bytes, d.gpu.kernel_local_bytes, d.quantum);
         if (d.gpu.all_gpus.size() > 1u) {
             appendf(out, "  All GPUs    : %zu detected", d.gpu.all_gpus.size());
             for (const auto& ag : d.gpu.all_gpus) {
@@ -153,7 +154,7 @@ inline std::string format_bench_report(const BenchReportData& d) {
         appendf(out, "  Result      : SKIPPED (%s)\n", d.self_test.note.c_str());
     }
 
-    out += "\n[Stage 2] Raw GPU Q=8 Stream Benchmark\n";
+    appendf(out, "\n[Stage 2] Raw GPU Q=%u Stream Benchmark\n", q_active);
     if (d.gpu_soak.ran) {
         appendf(out, "  Throughput  : %.2f M raw games/s (%llu evals, %u slices, %.2fs, maxSlice=%.1f ms)\n",
                 d.gpu_soak.raw_mps, static_cast<unsigned long long>(d.gpu_soak.evals_done),
@@ -196,8 +197,8 @@ inline std::string format_bench_report(const BenchReportData& d) {
         const auto& k = d.combined;
         const double s8_dps = (k.wall_sec > 0.0) ? (k.s8_deals / k.wall_sec) : 0.0;
         const double s8_mns = (k.wall_sec > 0.0) ? ((k.s8_nodes / 1.0e6) / k.wall_sec) : 0.0;
-        appendf(out, "  Throughput  : %.2f M raw games/s (droop %+.2f%% vs raw) @ T_cut=%u, %uT (%s)\n",
-                k.raw_mps, k.droop_pct, k.t_cut, k.cpu_threads, k.use_smt ? "SMT" : "phys");
+        appendf(out, "  Throughput  : %.2f M raw games/s (droop %+.2f%% vs raw) @ T_cut=%u, %uT (%s), Q=%u\n",
+                k.raw_mps, k.droop_pct, k.t_cut, k.cpu_threads, k.use_smt ? "SMT" : "phys", k.quantum);
         appendf(out, "  Work Done   : %llu raw evals (%u slices, %.2fs, maxSlice=%.1f ms)\n",
                 static_cast<unsigned long long>(k.evals_done), k.slices, k.wall_sec, k.max_slice_ms);
         appendf(out, "  CPU Drain   : s8_deals=%llu (%.1fk/s) | s8_nodes=%llu (%.2f MN/s) | stg2=%llu cyc=%llu | drop=%llu mism=%llu\n",

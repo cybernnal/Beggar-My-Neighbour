@@ -8,7 +8,10 @@
 namespace bmn::bench {
 
 inline constexpr uint32_t kBenchBlockThreads   = 256u;
-inline constexpr uint32_t kBenchQuantum        = 8u;
+inline constexpr uint32_t kBenchQuantum        = 4u;
+inline constexpr uint32_t sanitize_quantum(uint32_t q) {
+    return (q <= 2u) ? 2u : (q <= 4u) ? 4u : (q <= 6u) ? 6u : 8u;
+}
 inline constexpr uint32_t kBenchFastCutoff     = 2048u;
 inline constexpr uint32_t kBenchHitFlagSlow    = 1u;
 inline constexpr uint32_t kBenchDefaultHitCap  = 524288u; // 12 MiB staging (safe through RTX 5090)
@@ -140,7 +143,8 @@ bool bench_gpu_readback_seeds(const BenchGpuCtx& ctx, uint64_t* mask, uint32_t* 
 
 bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut,
                          uint32_t fast_cutoff, bool copy_hits, BenchSliceResult& out,
-                         std::string& err, bool collect_stats = false);
+                         std::string& err, bool collect_stats = false,
+                         uint32_t quantum = kBenchQuantum);
 
 bool bench_gpu_verify_batch(const BenchVerifyCase* cases, BenchVerifyOut* results,
                             uint32_t count, uint32_t fast_cutoff, std::string& err);
