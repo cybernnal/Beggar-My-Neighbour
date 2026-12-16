@@ -29,9 +29,9 @@ set_target_properties(bmn_bench_kernel PROPERTIES
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
 )
 target_compile_options(bmn_bench_kernel PRIVATE
-    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Release>>:-O3;-Xptxas;-v,-dlcm=ca;-maxrregcount=40;-Xcompiler=/O2,/W4,/EHsc>
-    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Debug>>:-lineinfo;-Xptxas;-O3,-v,-dlcm=ca;-maxrregcount=40;-Xcompiler=/Od,/Z7,/W4,/EHsc>
-    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:RelWithDebInfo>>:-O3;-lineinfo;-Xptxas;-v,-dlcm=ca;-maxrregcount=40;-Xcompiler=/O2,/Z7,/W4,/EHsc>
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Release>>:-O3;-Xptxas;-v,-dlcm=ca;-Xcompiler=/O2,/W4,/EHsc>
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Debug>>:-lineinfo;-Xptxas;-O3,-v,-dlcm=ca;-Xcompiler=/Od,/Z7,/W4,/EHsc>
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:RelWithDebInfo>>:-O3;-lineinfo;-Xptxas;-v,-dlcm=ca;-Xcompiler=/O2,/Z7,/W4,/EHsc>
 )
 
 add_executable(bmn_bench
@@ -58,9 +58,12 @@ set_target_properties(bmn_bench PROPERTIES
 )
 if(MSVC)
     target_compile_options(bmn_bench PRIVATE
-        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:/O2 /W4 /EHsc>
+        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:/O2 /GL /W4 /EHsc>
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Debug>>:/Od /Z7 /W4 /EHsc>
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:RelWithDebInfo>>:/O2 /Z7 /W4 /EHsc>
+    )
+    target_link_options(bmn_bench PRIVATE
+        $<$<CONFIG:Release>:/LTCG>
     )
 endif()
 target_link_libraries(bmn_bench PRIVATE
@@ -94,9 +97,12 @@ set_target_properties(bmn_hunter PROPERTIES
 )
 if(MSVC)
     target_compile_options(bmn_hunter PRIVATE
-        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:/O2 /W4 /EHsc>
+        $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:/O2 /GL /W4 /EHsc>
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Debug>>:/Od /Z7 /W4 /EHsc>
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:RelWithDebInfo>>:/O2 /Z7 /W4 /EHsc>
+    )
+    target_link_options(bmn_hunter PRIVATE
+        $<$<CONFIG:Release>:/LTCG>
     )
 endif()
 target_link_libraries(bmn_hunter PRIVATE

@@ -4,7 +4,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -14,22 +13,14 @@
 #include <thread>
 #include <vector>
 
-#include "bench_kernel.hpp"
-#include "bench_report.hpp"
 #include "bench_stages.hpp"
-#include "bench_types.hpp"
-#include "hunter_config.hpp"
 #include "hunter_io.hpp"
-#include "hunter_stats.hpp"
-#include "nvml_dyn.hpp"
-#include "sys_probe.hpp"
 
 namespace bmn::hunter {
 
 inline bool states_equal_64(const GameState64& a, const GameState64& b) {
-    return a.mask[0] == b.mask[0] && a.mask[1] == b.mask[1] &&
-           a.vals[0] == b.vals[0] && a.vals[1] == b.vals[1] &&
-           a.len[0] == b.len[0] && a.len[1] == b.len[1] && a.active == b.active;
+    return a.mask[0] == b.mask[0] && a.mask[1] == b.mask[1] && a.vals[0] == b.vals[0] &&
+           a.vals[1] == b.vals[1] && a.len[0] == b.len[0] && a.len[1] == b.len[1] && a.active == b.active;
 }
 
 inline uint32_t choose_hunter_threads(const bench::CpuTopology& topo, const HunterConfig& cfg,
@@ -40,11 +31,7 @@ inline uint32_t choose_hunter_threads(const bench::CpuTopology& topo, const Hunt
         out_pins.assign(src.begin(), src.begin() + std::min<size_t>(n, src.size()));
         return n;
     }
-    if (topo.is_hybrid) {
-        out_pins = topo.phys_p_ids;
-        return std::max(1u, topo.phys_p_count);
-    }
-    if (cfg.use_smt && topo.all_p_count > topo.phys_p_count + 2u) {
+    if (!topo.is_hybrid && cfg.use_smt && topo.all_p_count > topo.phys_p_count + 2u) {
         const uint32_t n = topo.all_p_count - 2u; // Leave >=2 threads free for CUDA + OS
         out_pins.assign(topo.all_p_ids.begin(), topo.all_p_ids.begin() + std::min<size_t>(n, topo.all_p_ids.size()));
         return n;
@@ -60,10 +47,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     bench::NvmlAccumulator acc{};
     uint32_t soft_throttles = 0u, last_temp_c = 0u;
     double last_power_w = 0.0;
-    std::string stop_reason;
+    std::string stop_reason, err;
     if (!check_hunter_guards(nvml, acc, sys.is_desktop, true, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) {
-        std::fprintf(stderr, "[SAFETY STOP] %s\n", stop_reason.c_str());
-        return 2;
+        std::fprintf(stderr, "[SAFETY STOP] %s\n", stop_reason.c_str()); return 2;
     }
 
     HunterCheckpoint ck{};
@@ -73,8 +59,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     if (!load_hunter_stats(kStatsPath, base_stats)) load_hunter_stats("hunter_stats.txt", base_stats);
     AtomicHunterStats a_s8{};
     std::vector<uint64_t> masks, rngs;
-    std::vector<uint32_t> vals;
-    std::string err;
+    std::vector<uint32_t> vals, pins;
     const bool resumed = had_ckpt && ck.session_salt != 0ULL &&
                          load_gpu_state_bin("hunter_state.bin", ctx.persistent_threads, ck.session_salt, masks, vals, rngs);
     if (resumed) {
@@ -83,8 +68,8 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     ck.worker_id.c_str(), static_cast<unsigned long long>(ck.run_index),
                     static_cast<double>(ck.total_raw_evals) / 1.0e9, ck.best_tricks, ck.best_turns);
     } else {
-        ck.session_salt       = generate_session_salt();
-        ck.run_index          = had_ckpt ? (ck.run_index + 1ULL) : 1ULL;
+        ck.session_salt = generate_session_salt();
+        ck.run_index = had_ckpt ? (ck.run_index + 1ULL) : 1ULL;
         ck.persistent_threads = ctx.persistent_threads;
         fill_disjoint_gpu_seeds(ctx.persistent_threads, ck.worker_id, ck.session_salt, ck.run_index, masks, vals, rngs);
         std::printf("[Start] Fresh disjoint session (worker=%s, salt=%016llx, run=%llu)\n",
@@ -92,11 +77,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                     static_cast<unsigned long long>(ck.run_index));
     }
     if (!bench::bench_gpu_upload_seeds(ctx, masks.data(), vals.data(), rngs.data(), err)) {
-        std::fprintf(stderr, "[ERROR] %s\n", err.c_str());
-        return 1;
+        std::fprintf(stderr, "[ERROR] %s\n", err.c_str()); return 1;
     }
 
-    std::vector<uint32_t> pins;
     const uint32_t n_workers = choose_hunter_threads(sys.topo, cfg, pins);
     uint32_t cur_t_cut = cfg.t_cut;
     const uint32_t active_q = bench::sanitize_quantum(cfg.quantum);
@@ -201,10 +184,11 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     }
 
     uint64_t target_evals = bench::kBenchInitSliceEvals, sess_raw = 0ULL, sess_dropped = 0ULL, slice_idx = 0ULL;
-    uint32_t clean_slices = 0u;
+    uint32_t clean_slices = 0u, cur_slot = 0u;
+    size_t q_depth = 0u;
     double sess_eff = 0.0;
     auto last_log = t_start, last_ckpt = t_start;
-    bool gpu_err = false;
+    bool gpu_err = false, in_flight = false;
     auto save_all = [&](const std::string& reason) {
         const double elapsed = std::chrono::duration<double>(bench::BenchClock::now() - t_start).count();
         const double raw_mps = (elapsed > 0.0) ? ((sess_raw / 1.0e6) / elapsed) : 0.0;
@@ -215,9 +199,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
             ck.session_salt = 0ULL; // Force fresh disjoint salt on next start (zero replay after CUDA error)
         }
         std::lock_guard<std::mutex> ilk(io_mtx);
-        ck.total_raw_evals = base_raw + sess_raw;
-        ck.total_eff_evals = base_eff + static_cast<uint64_t>(sess_eff);
-        ck.total_wall_sec  = base_wall + elapsed;
+        ck.total_raw_evals = base_raw + sess_raw; ck.total_eff_evals = base_eff + static_cast<uint64_t>(sess_eff); ck.total_wall_sec = base_wall + elapsed;
         save_hunter_ckpt("hunter_ckpt.txt", ck);
         const HunterStats snap = make_stats_snapshot(base_stats, ck.worker_id, sess_gpu_stats, a_s8);
         save_hunter_stats(kStatsPath, snap);
@@ -227,23 +209,15 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     };
 
     bench::BenchSliceResult sl{};
-    while (true) {
-        const auto now = bench::BenchClock::now();
-        const double elapsed = std::chrono::duration<double>(now - t_start).count();
-        if (budget_sec > 0.0 && elapsed >= budget_sec) { stop_reason = "Time budget reached"; break; }
-        if (!check_hunter_guards(nvml, acc, sys.is_desktop, false, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) break;
-        a_temp_now.store(last_temp_c, std::memory_order_relaxed);
-        a_pwr_mw.store(static_cast<uint32_t>(last_power_w * 1000.0), std::memory_order_relaxed);
-        const bool sample_stats = ((slice_idx++ & 31ULL) == 0ULL);
-        if (!bench::bench_gpu_run_slice(ctx, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, sl, stop_reason, sample_stats, active_q)) {
-            gpu_err = true; break;
-        }
+    auto collect_one = [&](uint32_t slot) -> bool {
+        if (!bench::bench_gpu_collect_slice(ctx, slot, sl, stop_reason)) { gpu_err = true; return false; }
         sess_raw += sl.evals_done;
         if (sl.stats_collected) sess_gpu_stats.add_gpu_slice(sl.stats, sl.raw_slow);
         a_raw_now.store(base_raw + sess_raw, std::memory_order_relaxed);
-        sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - cur_t_cut));
+        const uint32_t sl_tcut = (sl.t_cut > 0u) ? sl.t_cut : cur_t_cut;
+        sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - sl_tcut));
         uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
-        size_t q_before = 0u, q_depth = 0u;
+        size_t q_before = 0u;
         {
             std::lock_guard<std::mutex> lk(q_mtx);
             q_before = queue.size();
@@ -260,7 +234,40 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         else if (cur_t_cut > cfg.t_cut && q_before == 0u) { if (++clean_slices >= 60u) { cur_t_cut = std::max(cfg.t_cut, cur_t_cut - 2u); clean_slices = 0u; } }
         else { clean_slices = 0u; }
         target_evals = bench::next_safe_slice(target_evals, sl.elapsed_ms);
+        return true;
+    };
+    auto submit_one = [&](uint32_t slot) -> bool {
+        const bool sample_stats = ((slice_idx++ & 127ULL) == 0ULL);
+        if (bench::bench_gpu_submit_slice(ctx, slot, target_evals, cur_t_cut, bench::kBenchFastCutoff, true, stop_reason, sample_stats, active_q)) return true;
+        gpu_err = true; return false;
+    };
 
+    while (true) {
+        const auto now = bench::BenchClock::now();
+        const double elapsed = std::chrono::duration<double>(now - t_start).count();
+        if (budget_sec > 0.0 && elapsed >= budget_sec) { stop_reason = "Time budget reached"; break; }
+        const uint32_t prev_soft = soft_throttles;
+        if (!check_hunter_guards(nvml, acc, sys.is_desktop, false, cfg, soft_throttles, last_temp_c, last_power_w, stop_reason)) break;
+        a_temp_now.store(last_temp_c, std::memory_order_relaxed);
+        a_pwr_mw.store(static_cast<uint32_t>(last_power_w * 1000.0), std::memory_order_relaxed);
+        if (soft_throttles > prev_soft && in_flight) {
+            if (!collect_one(cur_slot)) break;
+            in_flight = false; Sleep(150); continue;
+        }
+        if (in_flight && std::chrono::duration<double>(now - last_ckpt).count() >= 300.0) {
+            if (!collect_one(cur_slot)) break;
+            in_flight = false; last_ckpt = now;
+            for (int w = 0; w < 20; ++w) {
+                bool empty_q = false;
+                { std::lock_guard<std::mutex> lk(q_mtx); empty_q = queue.empty(); }
+                if (empty_q && active_batches.load(std::memory_order_acquire) == 0u) break;
+                Sleep(10);
+            }
+            save_all("Running"); continue;
+        }
+        const uint32_t sub_slot = in_flight ? (cur_slot ^ 1u) : cur_slot;
+        if (!submit_one(sub_slot)) break;
+        if (in_flight) { if (!collect_one(cur_slot)) break; cur_slot = sub_slot; } else { in_flight = true; }
         if (std::chrono::duration<double>(now - last_log).count() >= 30.0) {
             last_log = now;
             const double raw_mps = (elapsed > 0.0) ? ((sess_raw / 1.0e6) / elapsed) : 0.0;
@@ -272,18 +279,9 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                         static_cast<unsigned long long>(a_mism.load()));
             std::fflush(stdout);
         }
-        if (std::chrono::duration<double>(now - last_ckpt).count() >= 300.0) {
-            last_ckpt = now;
-            for (int w = 0; w < 20; ++w) {
-                bool empty_q = false;
-                { std::lock_guard<std::mutex> lk(q_mtx); empty_q = queue.empty(); }
-                if (empty_q && active_batches.load(std::memory_order_acquire) == 0u) break;
-                Sleep(10);
-            }
-            save_all("Running");
-        }
     }
 
+    if (in_flight) { if (!gpu_err) collect_one(cur_slot); else { std::string derr; bench::bench_gpu_drain(ctx, derr); } }
     { std::lock_guard<std::mutex> lk(q_mtx); prod_done = true; }
     q_cv.notify_all();
     for (auto& th : workers) th.join();
@@ -291,8 +289,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
     std::printf("[Exit] %s | Saved hunter_ckpt.txt, hunter_state.bin, %s, %s (best=%u/%u, cum_raw=%.2fB)\n",
                 stop_reason.c_str(), kStatsPath, kSummaryPath, ck.best_tricks, ck.best_turns,
                 static_cast<double>(ck.total_raw_evals) / 1.0e9);
-    std::fflush(stdout);
-    return gpu_err ? 1 : 0;
+    std::fflush(stdout); return gpu_err ? 1 : 0;
 }
 
 } // namespace bmn::hunter

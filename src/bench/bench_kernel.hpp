@@ -14,8 +14,9 @@ inline constexpr uint32_t sanitize_quantum(uint32_t q) {
 }
 inline constexpr uint32_t kBenchFastCutoff     = 2048u;
 inline constexpr uint32_t kBenchHitFlagSlow    = 1u;
-inline constexpr uint32_t kBenchDefaultHitCap  = 524288u; // 12 MiB staging (safe through RTX 5090)
-inline constexpr uint32_t kBenchDefaultSlowCap = 4096u;   // 96 KiB Stage-2 (>= 2048) staging
+inline constexpr uint32_t kBenchDefaultHitCap  = 524288u; // 12 MiB/slot staging (safe through RTX 5090)
+inline constexpr uint32_t kBenchDefaultSlowCap = 4096u;   // 96 KiB/slot Stage-2 (>= 2048) staging
+inline constexpr uint32_t kBenchAsyncSlots     = 2u;      // Double-buffered 2-stream overlap (Async2)
 inline constexpr uint32_t kBenchHistBins       = 52u;     // 0-9, 10-19, ..., 500-509, 510+
 inline constexpr uint32_t kBenchStatsCount     = 4u + kBenchHistBins; // 56 x uint64_t (448 B)
 inline constexpr uint64_t kBenchInitSliceEvals = 12000000ULL;
@@ -89,13 +90,14 @@ static_assert(sizeof(BenchSliceStats) == kBenchStatsCount * sizeof(uint64_t),
               "BenchSliceStats must match 56-word device stats buffer");
 
 struct BenchSliceResult {
-    uint64_t        evals_done  = 0ULL;
-    uint32_t        raw_hits    = 0u;
-    uint32_t        copied_hits = 0u;
-    uint32_t        raw_slow    = 0u;
-    uint32_t        copied_slow = 0u;
-    float           elapsed_ms  = 0.0f;
-    const BenchHit* hits            = nullptr; // Pinned host view valid until next slice/destroy
+    uint64_t        evals_done      = 0ULL;
+    uint32_t        raw_hits        = 0u;
+    uint32_t        copied_hits     = 0u;
+    uint32_t        raw_slow        = 0u;
+    uint32_t        copied_slow     = 0u;
+    uint32_t        t_cut           = 0u;
+    float           elapsed_ms      = 0.0f;
+    const BenchHit* hits            = nullptr; // Pinned host view valid until slot is resubmitted/destroyed
     const BenchHit* slow            = nullptr;
     bool            stats_collected = false;
     BenchSliceStats stats{};
@@ -118,7 +120,7 @@ inline std::string format_cuda_ver(int ver) {
     return std::to_string(ver / 1000) + "." + std::to_string((ver % 1000) / 10);
 }
 
-inline uint64_t adapt_bench_slice_evals(uint64_t cur_target, float last_ms, float target_ms = 350.0f) {
+inline uint64_t adapt_bench_slice_evals(uint64_t cur_target, float last_ms, float target_ms = 500.0f) {
     if (last_ms <= 1.0f) return std::min<uint64_t>(800000000ULL, cur_target * 2ULL);
     const float ratio = std::max(0.5f, std::min(1.5f, target_ms / last_ms));
     const uint64_t next = static_cast<uint64_t>(static_cast<double>(cur_target) * ratio);
@@ -138,8 +140,18 @@ void bench_gpu_destroy(BenchGpuCtx& ctx);
 
 bool bench_gpu_upload_seeds(BenchGpuCtx& ctx, const uint64_t* mask, const uint32_t* vals,
                             const uint64_t* rng, std::string& err);
-bool bench_gpu_readback_seeds(const BenchGpuCtx& ctx, uint64_t* mask, uint32_t* vals,
+bool bench_gpu_readback_seeds(BenchGpuCtx& ctx, uint64_t* mask, uint32_t* vals,
                               uint64_t* rng, std::string& err);
+
+// Double-buffered 2-stream async slice API (Async2):
+//   submit(slot) launches on s_compute and pipelines SlotHdr D2H on s_copy;
+//   collect(slot) syncs SlotHdr + optional hit/slow DMA on s_copy (overlapped with slot^1);
+//   drain(ctx) synchronizes both streams (also enforced by upload_seeds, readback_seeds, destroy, run_slice).
+bool bench_gpu_submit_slice(BenchGpuCtx& ctx, uint32_t slot, uint64_t target_evals, uint32_t t_cut,
+                            uint32_t fast_cutoff, bool copy_hits, std::string& err,
+                            bool collect_stats = false, uint32_t quantum = kBenchQuantum);
+bool bench_gpu_collect_slice(BenchGpuCtx& ctx, uint32_t slot, BenchSliceResult& out, std::string& err);
+bool bench_gpu_drain(BenchGpuCtx& ctx, std::string& err);
 
 bool bench_gpu_run_slice(BenchGpuCtx& ctx, uint64_t target_evals, uint32_t t_cut,
                          uint32_t fast_cutoff, bool copy_hits, BenchSliceResult& out,

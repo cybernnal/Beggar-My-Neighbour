@@ -4,11 +4,11 @@
 #include <cstdint>
 #include "bench_kernel.hpp"
 
-// Turing (sm_75) supports max 1,024 threads/SM (4 blocks x 256); Ampere+ supports 1,536+ (6 x 256).
+// Turing (sm_75) supports max 1,024 threads/SM (4 x 256); Ampere+ targets 5 x 256 (<=48 regs/thr, 83.3% occ).
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ < 800)
 #define BMN_BENCH_MIN_BLKS 4
 #else
-#define BMN_BENCH_MIN_BLKS 6
+#define BMN_BENCH_MIN_BLKS 5
 #endif
 
 namespace bmn::bench::detail {

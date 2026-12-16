@@ -94,7 +94,7 @@ inline bool upload_fresh_seeds(BenchGpuCtx& ctx, uint64_t base_seed, std::string
 
 inline uint64_t next_safe_slice(uint64_t cur, float elapsed_ms) {
     return (elapsed_ms > 900.0f) ? std::max<uint64_t>(4000000ULL, cur / 2ULL)
-                                 : adapt_bench_slice_evals(cur, elapsed_ms, 350.0f);
+                                 : adapt_bench_slice_evals(cur, elapsed_ms, 500.0f);
 }
 
 inline SelfTestResult run_stage1_selftest() {
@@ -140,29 +140,45 @@ inline GpuSoakResult run_stage2_raw(BenchGpuCtx& ctx, const NvmlDyn& nvml,
     r.ran = true;
     r.quantum = sanitize_quantum(quantum);
     if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, true, r.soft_throttles, r.note)) {
-        r.hard_abort = true;
-        return r;
+        r.hard_abort = true; return r;
     }
     BenchSliceResult sl{};
     if (!bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, false, r.quantum)) {
-        r.hard_abort = true;
-        return r;
+        r.hard_abort = true; return r;
     }
     target_evals = next_safe_slice(target_evals, sl.elapsed_ms);
     const auto t0 = BenchClock::now();
-    while (std::chrono::duration<double>(BenchClock::now() - t0).count() < budget_sec) {
-        const bool sample_stats = ((r.slices & 31u) == 0u);
-        if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, false, r.soft_throttles, r.note) ||
-            !bench_gpu_run_slice(ctx, target_evals, 99999u, kBenchFastCutoff, false, sl, r.note, sample_stats, r.quantum)) {
-            r.hard_abort = true;
-            break;
-        }
-        r.evals_done += sl.evals_done;
-        ++r.slices;
+    uint32_t cur_slot = 0u, submitted = 0u;
+    bool in_flight = false;
+    auto collect_one = [&](uint32_t slot) -> bool {
+        if (!bench_gpu_collect_slice(ctx, slot, sl, r.note)) { r.hard_abort = true; return false; }
+        r.evals_done += sl.evals_done; ++r.slices;
         if (sl.stats_collected) accumulate_slice_stats(r.stats, sl.stats);
         r.max_slice_ms = std::max(r.max_slice_ms, sl.elapsed_ms);
         target_evals = next_safe_slice(target_evals, sl.elapsed_ms);
+        return true;
+    };
+    while (true) {
+        const bool want_more = (std::chrono::duration<double>(BenchClock::now() - t0).count() < budget_sec);
+        if (!want_more) { if (in_flight) collect_one(cur_slot); break; }
+        const uint32_t prev_soft = r.soft_throttles;
+        if (!check_thermal_and_ac(nvml, r.nvml, is_desktop, false, r.soft_throttles, r.note)) {
+            r.hard_abort = true; break;
+        }
+        if (r.soft_throttles > prev_soft && in_flight) {
+            if (!collect_one(cur_slot)) break;
+            in_flight = false; Sleep(150);
+            if (std::chrono::duration<double>(BenchClock::now() - t0).count() >= budget_sec) break;
+        }
+        const uint32_t sub_slot = in_flight ? (cur_slot ^ 1u) : cur_slot;
+        const bool sample_stats = ((submitted++ & 127u) == 0u);
+        if (!bench_gpu_submit_slice(ctx, sub_slot, target_evals, 99999u, kBenchFastCutoff, false, r.note, sample_stats, r.quantum)) {
+            r.hard_abort = true; break;
+        }
+        if (in_flight) { if (!collect_one(cur_slot)) break; cur_slot = sub_slot; }
+        else           { in_flight = true; }
     }
+    if (r.hard_abort) { std::string derr; bench_gpu_drain(ctx, derr); }
     r.wall_sec = std::chrono::duration<double>(BenchClock::now() - t0).count();
     r.raw_mps  = (r.wall_sec > 0.0) ? ((r.evals_done / 1.0e6) / r.wall_sec) : 0.0;
     return r;
