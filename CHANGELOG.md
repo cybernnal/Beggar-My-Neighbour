@@ -2,15 +2,15 @@
 
 All notable changes to the **Beggar-My-Neighbour (BMN) GPU+CPU World-Record Hunter** are documented in this file.
 
-## [v1.2.0] - 2026-12-16
+## [v1.2.0] - 2026-12-17
 
 ### Added
 - **Configurable warp trick-quantum (`Q=4` default):** Added compile-time-specialized `Q in {2, 4, 6, 8}` GPU refill burst support via `quantum=` in `hunter_config.txt` and `--quantum <N>` on `bmn_hunter` / `bmn_bench`, locking `Q=4` as the default (`+1.52%` raw / `+2.61%` combined soak on SM 8.9).
-- **`Async2` double-buffered 2-stream GPU pipeline:** Added non-blocking compute/copy stream overlap (`s_compute` + `s_copy`, contiguous `SlotHdr`, two-way event fences, `+12 MiB` staging) with transactional checkpoint/exit draining, `500 ms` adaptive slice target (below `900 ms` / `2.0 s` WDDM TDR), and `1-in-128` open-science stats telemetry (100% additive-compatible with existing `reports/hunter_stats.txt` history).
+- **`Async2` double-buffered 2-stream GPU pipeline:** Added non-blocking compute/copy stream overlap (`s_compute` + `s_copy`, contiguous `SlotHdr`, two-way event fences, `+12 MiB` staging, `~25 MiB` VRAM total) with transactional checkpoint/exit draining, `500 ms` adaptive slice target (below `900 ms` / `2.0 s` WDDM TDR), and `1-in-128` open-science stats telemetry (100% additive-compatible with existing `reports/hunter_stats.txt` history).
 
 ### Changed
-- **Multi-arch register & occupancy unlock:** Set `BMN_BENCH_MIN_BLKS = 5` on SM 8.0+ (`4` on `sm_75`) and removed `-maxrregcount=40` (`<= 46` regs, `0` spills across all 7 archs `sm_75..sm_120`, `+2.46%` iso-clock GPU speedup and lower power draw).
-- **Portable `/GL` + `/LTCG` optimization & `1.2.0.0` PE metadata:** Enabled MSVC `/O2 /GL` + `/LTCG` whole-program optimization on `bmn_hunter` and `bmn_bench` without `/arch:AVX2` (preserving `KERNEL32.DLL`-only PE imports and full x86-64 portability) and bumped PE `VERSIONINFO` + `asInvoker` manifest to `1.2.0.0`.
+- **Multi-arch register & occupancy unlock:** Set `BMN_BENCH_MIN_BLKS = 5` on SM 8.0+ (`4` on `sm_75`) and removed `-maxrregcount=40` (`536` SASS insns, `<= 46` regs, `0` spills across all 7 archs `sm_75..sm_120`, `+2.46%` iso-clock GPU speedup and `-2.2W` power draw).
+- **Portable `/GL` + `/LTCG` optimization & `1.2.0.0` PE metadata:** Enabled MSVC `/O2 /GL` + `/LTCG` whole-program optimization on `bmn_hunter` and `bmn_bench` without `/arch:AVX2` (preserving `KERNEL32.DLL`-only PE imports and full x86-64 portability), bumped PE `VERSIONINFO` + `asInvoker` manifest to `1.2.0.0`, and lifted live RTX 4060 Laptop hunting to `~479.6 M/s` (`~1.24e15` eff/day, `+6.2%` vs `451.8 M/s` on `v1.1.1`).
 - **State migration note:** Changing `persistent_threads` (`5 blks/SM` vs `6 blks/SM`) automatically starts a fresh disjoint `hunter_state.bin` on first launch while preserving `100%` of cumulative `hunter_ckpt.txt`, `reports/hunter_stats.txt`, and `reports/hunter_peaks.txt`.
 
 ## [v1.1.1] - 2026-12-13
