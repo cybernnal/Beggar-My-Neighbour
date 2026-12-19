@@ -161,6 +161,7 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
                             continue;
                         }
                         if (gr.status != GameStatus::FINITE) continue;
+                        if (gr.tricks >= kRawTailMinTricks) a_s8.slow_finite_900.fetch_add(1ULL, std::memory_order_relaxed);
                         in_t = gr.tricks;
                     }
                     const auto hr = harvest_spine_s8(st, in_t, ws);
@@ -217,12 +218,15 @@ inline int run_hunter_loop(const bench::SysInfo& sys, const bench::BenchGpuInfo&
         const uint32_t sl_tcut = (sl.t_cut > 0u) ? sl.t_cut : cur_t_cut;
         sess_eff += static_cast<double>(sl.evals_done) * (1.0 + 0.032 * static_cast<double>(1165u - sl_tcut));
         uint64_t slice_drop = (sl.raw_slow - sl.copied_slow) + (sl.raw_hits - sl.copied_hits);
+        const bool track_deep = (sl.raw_hits == sl.copied_hits && sl_tcut <= kRawTailMinTricks);
+        if (track_deep) sess_gpu_stats.raw_tail_evals += sl.evals_done;
         size_t q_before = 0u;
         {
             std::lock_guard<std::mutex> lk(q_mtx);
             q_before = queue.size();
             for (uint32_t i = 0u; i < sl.copied_slow; ++i) queue.push_front(sl.slow[i]);
             for (uint32_t i = 0u; i < sl.copied_hits; ++i) {
+                if (track_deep && sl.hits[i].tricks >= kRawTailMinTricks) sess_gpu_stats.add_raw_tail_hit(sl.hits[i].tricks);
                 if (sl.hits[i].tricks >= 700u) queue.push_front(sl.hits[i]);
                 else if (queue.size() < bench::kHitQueueCap) queue.push_back(sl.hits[i]);
                 else ++slice_drop;

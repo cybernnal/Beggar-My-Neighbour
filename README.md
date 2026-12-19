@@ -12,15 +12,15 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 - **`bmn_bench_kit.zip`** (~358 KB) — Standalone ~60s GPU+CPU hardware benchmark (`run_bench.bat`) that generates a zero-PII `bmn_bench_report.txt`.
 - **Requirements:** Windows 10/11 64-bit, NVIDIA RTX GPU (SM 7.5+ / Turing 20xx–Blackwell 50xx), NVIDIA Driver R580+. **Zero CUDA Toolkit, VC++ Redistributable, or admin rights needed** (statically linked `/MT` + `cudart_static`; PE imports `KERNEL32.dll` only).
 - **Code Signing & Privacy:** Free code signing provided by [SignPath.io](https://signpath.io/), using a certificate by [SignPath Foundation](https://signpath.org/). This offline software transfers zero data to networked systems unless manually submitted by the user (zero telemetry, zero PII).
-- **What's New in `v1.2.0`** ([Full Changelog](CHANGELOG.md)):
-  - **Configurable `Q=4` warp refill default** (`--quantum {2,4,6,8}`, `quantum=4` in `hunter_config.txt`; `+1.52%` raw / `+2.61%` combined soak on SM 8.9).
-  - **Multi-arch register/occupancy unlock:** `BMN_BENCH_MIN_BLKS=5` on SM 8.0+ (`4` on `sm_75`) and removed `-maxrregcount=40` → `536` SASS insns, `<= 46` regs, `0` spills across `sm_75..sm_120`, `+2.46%` iso-clock GPU gain, and `-2.2W` power.
-  - **`Async2` 2-stream compute/copy overlap** + `500 ms` adaptive slices + `1-in-128` stats (`~25 MiB` VRAM total) + portable MSVC `/O2 /GL /LTCG` (`KERNEL32.dll`-only, `0` AVX2/BMI2), lifting `W00` live hunting to **`~479.6 M/s` (`~1.24e15 eff/day`, `+6.2%` vs `451.8 M/s` on `v1.1.1`)**.
+- **What's New in `v1.2.1` & `v1.2.0`** ([Full Changelog](CHANGELOG.md)):
+  - **`v1.2.1` Unsampled `500+` raw deep-tail decay tracking:** Host-side accounting of every raw `>= 500`-trick GPU deal (`raw_tail_evals`, 41 10-trick bins `raw_tail_500..900`, `gpu_deep_tail_lambda_hat` survival OLS on `[500, 890]`, and finite `>= 2,048` slow-deal folding into `900+`) pooled in `scripts/merge_fleet.ps1` — zero CUDA kernel changes, `~0.0%` throughput overhead (`-0.11%` in paired SM 8.9 A/B), and seamless `v1.2.0` resume.
+  - **`v1.2.0` `Q=4` warp refill & multi-arch register unlock:** Configurable `Q=4` default (`--quantum {2,4,6,8}`, `+1.52%` raw / `+2.61%` combined soak) + `BMN_BENCH_MIN_BLKS=5` on SM 8.0+ (`4` on `sm_75`) with `-maxrregcount=40` removed (`536` SASS insns, `<= 46` regs, `0` spills across `sm_75..sm_120`, `+2.46%` iso-clock, `-2.2W`).
+  - **`v1.2.0` `Async2` 2-stream overlap + `/O2 /GL /LTCG`:** Non-blocking compute/copy streams, `500 ms` slices, `1-in-128` stats (`~25 MiB` VRAM), and portable LTCG (`KERNEL32.dll`-only, `0` AVX2/BMI2), lifting `W00` live hunting to **`~480.3 M/s` (`~1.24e15 eff/day`, `+6.3%` vs `451.8 M/s` on `v1.1.1`)**.
 
 ---
 
 ## Verified Best Independent Deals Found So Far
-*(Zero Nessler seeding; `W00` at `178.50T` raw GPU evals / `5.35e15` effective games (`152.79%` Nessler-eq) over `108.53h` at `~479.6 M/s` on `v1.2.0`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
+*(Zero Nessler seeding; `W00` at `238.18T` raw GPU evals / `7.14e15` effective games (`203.88%` Nessler-eq) over `144.64h` at `~480.3 M/s`, `0` infinite cycles observed; independently verified `EXACT` via `bitboard64` + naive card-by-card simulator (`RefPile`) + 91-bit Brent)*
 
 | Tricks | Turns | Winner | P1 Hand (26 cards) | P2 Hand (26 cards) |
 |---:|---:|---:|---|---|
@@ -31,8 +31,8 @@ Download the latest zero-install Windows kits directly from **[GitHub Releases](
 | **1,000** | 7,226 | P2 | `--J----Q--J--K---------K-J` | `-A--------KA-QA--Q-K-A--QJ` |
 | **995** | 7,085 | P2 | `-------JAAA-KQ--J------Q-J` | `------------K-K--J-A-QQK--` |
 
-- **Empirical full-deck stats (`5.065T` exact sampled games):** mean = **`34.4859`** tricks / **`254.6972`** cards (`7.3856` cards/trick); **P1 win rate = `49.7676%` vs P2 `50.2324%`** (vanishing to **`50.000%`** across `25.04B` `>= 260`-trick tails); exponential decay $\hat{\lambda} = 0.034841$ (`200..300`) and **`0.034846`** (`320..500`, 52-bin tail).
-- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `50,798,818 / 2,134,115 / 83,151 / 3,047 / 95 / 5`.
+- **Empirical full-deck stats (`5.509T` exact sampled games):** mean = **`34.4858`** tricks / **`254.6971`** cards (`7.3856` cards/trick); **P1 win rate = `49.7675%` vs P2 `50.2325%`** (vanishing to **`50.000%`** across `33.72B` `>= 260`-trick tails); exponential decay $\hat{\lambda} = 0.034841$ (`200..300`) and **`0.034840`** (`320..500`, 52-bin tail).
+- **Verified `S_8` tail milestones (`500+ / 600+ / 700+ / 800+ / 900+ / 1,000+`):** `68,404,441 / 2,873,367 / 111,803 / 4,083 / 127 / 5`.
 
 ---
 
@@ -46,7 +46,7 @@ Want to lend spare GPU cycles or get a custom-tuned config for your PC? Use **[G
 
 | Worker | Contributor | GPU | Measured Throughput | Verified Best Deal |
 |---|---|---|---:|---|
-| **`W00`** | Tom Billard | NVIDIA GeForce RTX 4060 Laptop (35W) | `~479.6 M/s` raw (`~1.24e15` eff/day, `v1.2.0`) | **`1,098` tricks / `7,972` turns** (P2; `5` deals `>= 1,000`) |
+| **`W00`** | Tom Billard | NVIDIA GeForce RTX 4060 Laptop (35W) | `~480.3 M/s` raw (`~1.24e15` eff/day, `v1.2.x`) | **`1,098` tricks / `7,972` turns** (P2; `5` deals `>= 1,000`) |
 | **`W01`** | Anonymous | NVIDIA GeForce RTX 3060 (Desktop) | `436.8 M/s` raw | *(Active fleet contributor)* |
 | **`W02`** | Anonymous | NVIDIA GeForce RTX 4070 SUPER (Desktop) | `1,152.2 M/s` raw | *(Active fleet contributor)* |
 
@@ -70,20 +70,20 @@ The uniform deal space $\Omega = \mathcal{M} \times \mathcal{V}$ ($\frac{52!}{36
 ### 3. Persistent `Q=4` Warp-Refill `Async2` CUDA Kernel (`536` SASS Insns, `0` Spills)
 In BMN, typical deals end in 20–40 tricks while rare tails run 300+ tricks, causing naive batch kernels to stall ~80% of warp lanes.
 - **Short `Q=4` bursts (`--quantum {2,4,6,8}`) + 64-slot shared ring:** Each lane advances at most 4 tricks per outer loop (raising warp lane efficiency from `90.9%` to `95.8%`); finished lanes vote via `__ballot_sync` and immediately pop fresh deals from a **64-slot per-warp `__shared__` ring buffer** (`9,216 B`/block), refilled in lockstep by all 32 warp lanes directly on-GPU.
-- **`Async2` 2-stream overlap & `1-in-128` open-science telemetry:** Non-blocking compute (`s_compute`) and DMA (`s_copy`) streams double-buffer `500 ms` slices with two-way hardware event fences. `bench_stream_kernel<false>` executes 127/128 slices (`536` SASS insns, `43` regs on SM 8.6/8.9, `9,216 B` smem, turns-free hot path); `bench_stream_kernel<true>` executes 1/128 slices (`9,552 B` smem, bit-31 `active_is_p1` tracking, 52-bin histogram `0..510+` with `[320, 500]` `gpu_tail_lambda_hat`), measuring exact full-deck stats at `< 0.1%` overhead.
+- **`Async2` 2-stream overlap & open-science telemetry:** Non-blocking compute (`s_compute`) and DMA (`s_copy`) streams double-buffer `500 ms` slices with two-way hardware event fences. `bench_stream_kernel<false>` runs 127/128 slices (`536` SASS insns, `43` regs on SM 8.6/8.9, `9,216 B` smem, turns-free hot path); `bench_stream_kernel<true>` runs 1/128 slices (`9,552 B` smem, bit-31 `active_is_p1`, 52-bin `0..510+` histogram + `[320, 500]` `gpu_tail_lambda_hat`) at `< 0.1%` overhead, while host slice collection tracks unsampled `500+` raw tails (`raw_tail_500..900`, `gpu_deep_tail_lambda_hat`) at zero GPU cost.
 - **Two-stage fast/slow split:** GPU advances up to `T_fast = 2,048` tricks without cycle overhead; any deal still alive at 2,048 is exported to the CPU queue for exact **91-bit Brent cycle detection** up to `T_max = 1,048,576`.
 - **Multi-arch fatbin:** Compiles natively for **`sm_75, sm_80, sm_86, sm_89, sm_90, sm_100, sm_120`** + `compute_120` PTX with **`0` local-memory/register spills** (`5` blocks/SM = `83%` SM 8.0+ occupancy at `<= 46` regs; `4` blocks/SM = `100%` on `sm_75`).
 
 ### 4. Async CPU `S_8` Reverse-Spine (`Prev`) Harvesting (`~30×` Effective Multiplier)
 Whenever the GPU discovers a finite deal with $T \ge T_{\text{cut}}$ (e.g. `260` tricks), an async CPU worker pool advances 8 tricks (`S_8`) and runs collision-free breadth-first backward expansion using the exact inverse trick operator `Prev` with $O(1)$ `r`-pruning (`src/core/prev_operator.cpp`, `src/core/spine_harvester.cpp`) to harvest every `26/26` Garden-of-Eden root feeding that tail.
-- **Raw yield vs. record-lifting multiplier:** Raw `S_8` harvesting yields **`69.34` canonical `26/26` deals per qualifying seed** (`1.736T / 25.04B` seeds; `280.84` `Prev` nodes/seed, `0` within-tree duplicates), whereas the record-lifting cross-section multiplier $G(T_{\text{cut}}) = 1 + 0.032 \times (1165 - T_{\text{cut}}) \approx \mathbf{30\times}$ (extrapolated to `1,165`) measures spine-depth amplification.
-- **Empirical `25.04B`-seed validation (`W00` `reports/hunter_stats.txt`):** $\mathbb{E}[\Delta T]\,\hat{\lambda}^2 = 26.412 \times 0.034841^2 = \mathbf{0.03206}$/trick; matched `S_8` vs. raw-tail survival ratios track $1 + 0.032(T - 260)$ across every century from `300` to `900`: **`2.28×` (`300+`), `5.48×` (`400+`), `8.68×` (`500+`), `11.89×` (`600+`), `15.10×` (`700+`), `18.04×` (`800+`), and `18.33×` (`900+`)**, with constant raw $\hat{\lambda}$ directly verified out to `T = 500` (`0.034846`).
+- **Raw yield vs. record-lifting multiplier:** Raw `S_8` harvesting yields **`69.34` canonical `26/26` deals per qualifying seed** (`2.338T / 33.72B` seeds; `280.84` `Prev` nodes/seed, `0` within-tree duplicates), whereas the record-lifting cross-section multiplier $G(T_{\text{cut}}) = 1 + 0.032 \times (1165 - T_{\text{cut}}) \approx \mathbf{30\times}$ (extrapolated to `1,165`) measures spine-depth amplification.
+- **Empirical `33.72B`-seed validation (`W00` `reports/hunter_stats.txt`):** $\mathbb{E}[\Delta T]\,\hat{\lambda}^2 = 26.412 \times 0.034841^2 = \mathbf{0.03206}$/trick; matched `S_8` vs. raw-tail survival ratios track $1 + 0.032(T - 260)$ across every century from `300` to `900`: **`2.28×` (`300+`), `5.48×` (`400+`), `8.68×` (`500+`), `11.89×` (`600+`), `15.08×` (`700+`), `17.95×` (`800+`), and `18.20×` (`900+`)**, with constant raw $\hat{\lambda}$ directly verified out to `T = 500` (`0.034840`).
 - **CPU `50,000`-seed `S_8` audit:** `3,461,882 / 3,461,882` = **`100.0000%`** unique canonical `26/26` deals across all 50k seeds, **`100%`** leaf forward match (`0` mismatches), `hits26/seed` median `53` (IQR `30–91`), and **`215.1k deals/s`** (`4.65 µs/seed` wall on 4 P-cores).
 - **Optimal CPU-knee sizing:** First-run calibration measures `(R_gpu, C_cpu)` and solves $T_{\text{cut}}^* = \text{clamp}(\text{round\_even}(260 + \ln((R_{\text{gpu}} \cdot 1.4546\times 10^{-4}) / (u \cdot C_{\text{cpu}})) / 0.034735), 240, 320)$ ($u = 0.50$ desktop / $0.35$ laptop), leaving 2 logical threads free on non-hybrid CPUs for CUDA host sync.
-- **Measured throughput (RTX 4060 Laptop 35W):** **`~479.6M` raw games/s → `~1.24 × 10^15` effective games/day** (~2.8 days per Nessler-equivalent solo; scales linearly across an offline fleet).
+- **Measured throughput (RTX 4060 Laptop 35W):** **`~480.3M` raw games/s → `~1.24 × 10^15` effective games/day** (~2.8 days per Nessler-equivalent solo; scales linearly across an offline fleet).
 
 ### 5. Zero-Install Offline Fleet & 0-Risk Hardware Guardrails
-- **Zero-dependency `/MT` binary:** `bmn_hunter.exe` and `bmn_bench.exe` link `cudart_static` + static CRT with portable `/O2 /GL /LTCG` (no `/arch:AVX2`), embed `1.2.0.0` PE `VERSIONINFO` + `asInvoker` manifest, and load `nvml.dll` / `advapi32!SystemFunction036` dynamically — **`KERNEL32.dll` ONLY** in PE imports, zero compile-path/PII strings, zero admin rights.
+- **Zero-dependency `/MT` binary:** `bmn_hunter.exe` and `bmn_bench.exe` link `cudart_static` + static CRT with portable `/O2 /GL /LTCG` (no `/arch:AVX2`), embed `1.2.1.0` PE `VERSIONINFO` + `asInvoker` manifest, and load `nvml.dll` / `advapi32!SystemFunction036` dynamically — **`KERNEL32.dll` ONLY** in PE imports, zero compile-path/PII strings, zero admin rights.
 - **Zero-overlap offline seeding & atomic resume:** Universal kits ship `worker_id=AUTO` and auto-assign a stable random `W_XXXXXX` ID on first run, mixed with a 64-bit OS-entropy `session_salt` via domain-separated `SplitMix64`. Atomic `.tmp` + `MoveFileExA` checkpoints (`hunter_ckpt.txt` + checksummed `BMNS v1` `hunter_state.bin` + `reports/hunter_stats.txt`) resume seamlessly across restarts.
 - **0-risk GPU safety:** Zero `nvmlDeviceSet*` calls (`~25 MiB` VRAM), mandatory live NVML thermal sensor, pre-launch `< 78°C` check, VBIOS-aware soft/hard caps (`<= 80°C`/`84°C` desktop, `83°C` laptop, `72°C`/`78°C` `--quiet` mode, `slowdown - 6°C`), immediate abort on `HwThermal`/`HwPowerBrake` or laptop AC unplug, `< 900 ms` (`500 ms` target) WDDM TDR halving, and `CTRL_CLOSE_EVENT` graceful checkpointing.
 - **3-layer verification:** Startup GPU-vs-CPU self-test (`Nessler 1,164/8,344`, `Casella p=62`, `1,000` random deals), inline dual-engine verification (`bitboard64` + `ref_sim`) on every logged peak / `WORLD_RECORD_CANDIDATE.txt` / `INFINITE_CYCLE_FOUND.txt`, and standalone `bmn_final_verify.exe`.
@@ -142,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts\package_hunter.ps1 `
 
 **Contributor return files** (all written to `reports/`; zip & drop into `dist\fleet_reports\<WorkerID>\`):
 - **`reports/hunter_summary.txt`** — Hours, raw & effective evals, avg temp/power, and top deal (Discord-ready).
-- **`reports/hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 52-bin `0..510+` histogram, `S_8` milestones) for fleet-wide pooling.
+- **`reports/hunter_stats.txt`** — Lifetime open-science telemetry (full-deck mean tricks/turns, P1 win rate, 52-bin `0..510+` histogram, unsampled `raw_tail_500..900` deep-tail bins & `gpu_deep_tail_lambda_hat`, `S_8` milestones) for fleet-wide pooling.
 - **`reports/hunter_peaks.txt`** — Every verified `>= 900`-trick deal (plus new personal bests, `verify=EXACT`).
 - **`reports/WORLD_RECORD_CANDIDATE.txt`** / **`reports/INFINITE_CYCLE_FOUND.txt`** — Only created on a `>= 1,000`/record hit or verified infinite cycle.
 - *(Keep root `hunter_ckpt.txt`, `hunter_state.bin`, `hunter_config.txt` locally for seamless resume.)*

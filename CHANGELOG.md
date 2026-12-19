@@ -2,6 +2,14 @@
 
 All notable changes to the **Beggar-My-Neighbour (BMN) GPU+CPU World-Record Hunter** are documented in this file.
 
+## [v1.2.1] - 2026-12-19
+
+### Added
+- **Unsampled `500+` raw deep-tail decay tracking:** Added host-side accounting of all raw GPU deals with `>= 500` tricks (`raw_tail_evals`, 41 10-trick bins `raw_tail_500..900` covering `500..899` + `900+`, `gpu_deep_tail_lambda_hat` survival OLS over `[500, 890]`, and finite `>= 2,048`-trick slow-deal folding into `900+`) in `reports/hunter_stats.txt` plus pooled fleet deep-tail milestones and `deep_tail_lambda_gpu` in `scripts/merge_fleet.ps1` — zero CUDA kernel changes, `~0.0%` throughput overhead (`-0.11%` noise floor in paired SM 8.9 A/B), and 100% backward-compatible with existing `hunter_stats.txt` and `hunter_state.bin` (seamless resume with unchanged `persistent_threads`).
+
+### Changed
+- **PE metadata bump (`1.2.1.0`):** Bumped embedded Windows PE `VERSIONINFO` and `asInvoker` manifest to `1.2.1.0` across `bmn_hunter.exe`, `bmn_bench.exe`, and `bmn_final_verify.exe` while preserving `KERNEL32.DLL`-only PE imports on portable fleet binaries.
+
 ## [v1.2.0] - 2026-12-17
 
 ### Added

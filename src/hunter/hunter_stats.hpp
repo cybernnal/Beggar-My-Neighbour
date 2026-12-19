@@ -19,7 +19,9 @@
 namespace bmn::hunter {
 
 inline constexpr uint32_t kGpuHistBins      = bench::kBenchHistBins;
-inline constexpr uint32_t kMilestoneBuckets = 8u; // 300, 400, 500, 600, 700, 800, 900, 1000
+inline constexpr uint32_t kMilestoneBuckets = 8u;  // 300, 400, 500, 600, 700, 800, 900, 1000
+inline constexpr uint32_t kRawTailMinTricks = 500u;
+inline constexpr uint32_t kRawTailBins      = 41u; // 500..509, ..., 890..899, 900+
 
 struct S8BatchStats {
     uint64_t deals         = 0ULL;
@@ -53,6 +55,7 @@ struct AtomicHunterStats {
     std::atomic<uint64_t> deals{0ULL}, nodes{0ULL}, hits26{0ULL};
     std::atomic<uint64_t> sum_in{0ULL}, sum_out{0ULL}, sum_out_turns{0ULL};
     std::atomic<uint64_t> sum_dt{0ULL}, dt_ge_100{0ULL}, tail_p1_wins{0ULL};
+    std::atomic<uint64_t> slow_finite_900{0ULL};
     std::atomic<uint32_t> max_dt{0u};
     std::array<std::atomic<uint64_t>, kMilestoneBuckets> ge{};
 
@@ -98,10 +101,18 @@ struct HunterStats {
     bench::BenchSliceStats gpu{};
     uint64_t               gpu_slow_deals = 0ULL;
     S8BatchStats           s8{};
+    uint64_t               raw_tail_evals = 0ULL;
+    uint64_t               raw_tail_hist[kRawTailBins] = {};
 
     void add_gpu_slice(const bench::BenchSliceStats& sl, uint64_t raw_slow) {
-        bench::accumulate_slice_stats(gpu, sl);
-        gpu_slow_deals += raw_slow;
+        bench::accumulate_slice_stats(gpu, sl); gpu_slow_deals += raw_slow;
+    }
+    void add_raw_tail_hit(uint32_t tricks) {
+        if (tricks >= kRawTailMinTricks) ++raw_tail_hist[std::min<uint32_t>(kRawTailBins - 1u, (tricks - kRawTailMinTricks) / 10u)];
+    }
+    void add_raw_tail(uint64_t evals, const uint64_t hist[kRawTailBins]) {
+        raw_tail_evals += evals;
+        for (uint32_t i = 0u; i < kRawTailBins; ++i) raw_tail_hist[i] += hist[i];
     }
 
     void add_s8(const S8BatchStats& b) {
@@ -155,6 +166,19 @@ inline double estimate_gpu_tail_lambda(const uint64_t hist[kGpuHistBins]) {
     return ols_neg_slope(xs, ys, n);
 }
 
+// Empirical log-linear OLS lambda over unsampled 500+ raw deep-tail survival S(t_k) = sum_{b=k}^{40} hist[b],
+// t_k = 500 + 10*k in [500, 890] (S >= 10; bin 40 holds 900+ including >= 2,048 finite slow deals).
+inline double estimate_gpu_deep_tail_lambda(const uint64_t hist[kRawTailBins]) {
+    double xs[kRawTailBins], ys[kRawTailBins];
+    uint32_t n = 0u;
+    uint64_t surv = hist[kRawTailBins - 1u];
+    for (int k = static_cast<int>(kRawTailBins) - 2; k >= 0; --k) {
+        surv += hist[k];
+        if (surv >= 10ULL) { xs[n] = static_cast<double>(kRawTailMinTricks + 10u * static_cast<uint32_t>(k)); ys[n] = std::log(static_cast<double>(surv)); ++n; }
+    }
+    return ols_neg_slope(xs, ys, n);
+}
+
 // Empirical log-linear OLS lambda over S_8 milestone counts ge_300..ge_1000 (N >= 5).
 inline double estimate_s8_lambda(const uint64_t ge[kMilestoneBuckets]) {
     double xs[kMilestoneBuckets], ys[kMilestoneBuckets];
@@ -199,13 +223,21 @@ inline bool load_hunter_stats(const char* path, HunterStats& st) {
             const uint32_t thr = static_cast<uint32_t>(std::strtoul(k.c_str() + 6u, nullptr, 10));
             if (thr >= 300u && thr <= 1000u && (thr % 100u) == 0u) st.s8.ge[(thr - 300u) / 100u] = u64;
         }
+        else if (k == "raw_tail_evals")   st.raw_tail_evals = u64;
+        else if (k.rfind("raw_tail_", 0u) == 0u) {
+            const uint32_t thr = static_cast<uint32_t>(std::strtoul(k.c_str() + 9u, nullptr, 10));
+            if (thr >= kRawTailMinTricks && ((thr - kRawTailMinTricks) % 10u) == 0u) {
+                const uint32_t idx = (thr - kRawTailMinTricks) / 10u;
+                if (idx < kRawTailBins) st.raw_tail_hist[idx] = u64;
+            }
+        }
     }
     return true;
 }
 
 inline bool save_hunter_stats(const char* path, const HunterStats& st) {
     std::string out;
-    out.reserve(3072u);
+    out.reserve(4096u);
     out += "# BMN Open-Science Telemetry (Zero-PII)\n";
     bench::appendf(out, "worker_id=%s\ngpu_finite_games=%llu\ngpu_slow_deals=%llu\ngpu_sum_tricks=%llu\n"
                         "gpu_sum_turns=%llu\ngpu_p1_wins=%llu\ngpu_mean_tricks=%.4f\ngpu_mean_turns=%.4f\n"
@@ -236,6 +268,13 @@ inline bool save_hunter_stats(const char* path, const HunterStats& st) {
     for (uint32_t i = 0u; i < kMilestoneBuckets; ++i) {
         bench::appendf(out, "s8_ge_%u=%llu\n", 300u + 100u * i, static_cast<unsigned long long>(st.s8.ge[i]));
     }
+    bench::appendf(out, "raw_tail_evals=%llu\ngpu_deep_tail_lambda_hat=%.6f\n",
+                   static_cast<unsigned long long>(st.raw_tail_evals),
+                   estimate_gpu_deep_tail_lambda(st.raw_tail_hist));
+    for (uint32_t i = 0u; i < kRawTailBins; ++i) {
+        bench::appendf(out, "raw_tail_%u=%llu\n", kRawTailMinTricks + 10u * i,
+                       static_cast<unsigned long long>(st.raw_tail_hist[i]));
+    }
     return atomic_write_text(path, out);
 }
 
@@ -245,6 +284,8 @@ inline HunterStats make_stats_snapshot(const HunterStats& base, const std::strin
     snap.worker_id = sanitize_worker_id(wid);
     snap.add_gpu_slice(sess_gpu.gpu, sess_gpu.gpu_slow_deals);
     snap.add_s8(a_s8.snapshot());
+    snap.add_raw_tail(sess_gpu.raw_tail_evals, sess_gpu.raw_tail_hist);
+    snap.raw_tail_hist[kRawTailBins - 1u] += a_s8.slow_finite_900.load(std::memory_order_relaxed);
     return snap;
 }
 

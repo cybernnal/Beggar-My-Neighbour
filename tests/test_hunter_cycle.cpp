@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -78,6 +79,75 @@ int main() {
         return 1;
     }
 
-    std::printf("[PASS] test_hunter_cycle: Casella p=62 + WR origin provenance verified EXACT, 0 PII.\n");
+    // 3. 500+ raw deep-tail stats: OLS recovery, save/load round-trip, legacy compat, snapshot fold.
+    {
+        using namespace bmn::hunter;
+        HunterStats syn{};
+        syn.worker_id      = "W99";
+        syn.raw_tail_evals = 123456789012ULL;
+        const double kTrueLam = 0.03484;
+        const double kScale   = 1.0e9;
+        for (uint32_t k = 0u; k < kRawTailBins; ++k) {
+            const double t0 = static_cast<double>(kRawTailMinTricks + 10u * k);
+            const uint64_t s0 = static_cast<uint64_t>(std::llround(kScale * std::exp(-kTrueLam * (t0 - 500.0))));
+            const uint64_t s1 = (k + 1u < kRawTailBins)
+                                    ? static_cast<uint64_t>(std::llround(kScale * std::exp(-kTrueLam * (t0 + 10.0 - 500.0))))
+                                    : 0ULL;
+            syn.raw_tail_hist[k] = s0 - s1;
+        }
+        const double est = estimate_gpu_deep_tail_lambda(syn.raw_tail_hist);
+        if (std::fabs(est - kTrueLam) > 1e-6) {
+            std::fprintf(stderr, "[FAIL] deep tail OLS mismatch: got %.6f expected %.6f\n", est, kTrueLam);
+            return 1;
+        }
+        const char* st_tmp = "test_hunter_stats_500.tmp";
+        std::remove(st_tmp);
+        if (!save_hunter_stats(st_tmp, syn)) { std::fprintf(stderr, "[FAIL] save_hunter_stats failed\n"); return 1; }
+        HunterStats loaded{};
+        const bool ok_ld = load_hunter_stats(st_tmp, loaded);
+        const std::string st_txt = read_and_remove(st_tmp);
+        if (!ok_ld || has_pii(st_txt) || loaded.raw_tail_evals != syn.raw_tail_evals ||
+            st_txt.find("gpu_deep_tail_lambda_hat=0.03484") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] deep tail stats round-trip failed\n");
+            return 1;
+        }
+        for (uint32_t k = 0u; k < kRawTailBins; ++k) {
+            if (loaded.raw_tail_hist[k] != syn.raw_tail_hist[k]) {
+                std::fprintf(stderr, "[FAIL] raw_tail bin %u mismatch\n", k);
+                return 1;
+            }
+        }
+        // Legacy backward-compatibility check (no raw_tail_* keys) + snapshot slow_finite_900 fold.
+        const char* leg_tmp = "test_hunter_stats_legacy.tmp";
+        {
+            std::ofstream ofs(leg_tmp, std::ios::trunc);
+            ofs << "worker_id=W00\ngpu_finite_games=5000\ns8_deals=42\ns8_ge_500=7\n";
+        }
+        HunterStats leg{};
+        const bool ok_leg = load_hunter_stats(leg_tmp, leg);
+        std::remove(leg_tmp);
+        if (!ok_leg || leg.gpu.finite_games != 5000ULL || leg.s8.deals != 42ULL || leg.s8.ge[2] != 7ULL ||
+            leg.raw_tail_evals != 0ULL || estimate_gpu_deep_tail_lambda(leg.raw_tail_hist) != 0.0) {
+            std::fprintf(stderr, "[FAIL] legacy hunter_stats compat failed\n");
+            return 1;
+        }
+        HunterStats sess{};
+        sess.raw_tail_evals = 999ULL;
+        sess.add_raw_tail_hit(499u); // ignored (< 500)
+        sess.add_raw_tail_hit(500u); // bin 0
+        sess.add_raw_tail_hit(895u); // bin 39
+        sess.add_raw_tail_hit(900u); // bin 40
+        sess.add_raw_tail_hit(1400u); // bin 40 (clamped)
+        AtomicHunterStats as8{};
+        as8.slow_finite_900.fetch_add(2ULL, std::memory_order_relaxed);
+        const HunterStats snap = make_stats_snapshot(leg, "W00", sess, as8);
+        if (snap.raw_tail_evals != 999ULL || snap.raw_tail_hist[0] != 1ULL ||
+            snap.raw_tail_hist[39] != 1ULL || snap.raw_tail_hist[40] != 4ULL) {
+            std::fprintf(stderr, "[FAIL] make_stats_snapshot raw_tail fold failed\n");
+            return 1;
+        }
+    }
+
+    std::printf("[PASS] test_hunter_cycle: Casella p=62 + WR provenance + 500+ raw deep-tail stats verified EXACT, 0 PII.\n");
     return 0;
 }

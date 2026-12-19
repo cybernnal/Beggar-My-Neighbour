@@ -65,6 +65,8 @@ function Get-KvNum($kv, [string]$k) { if ($kv.ContainsKey($k)) { return [double]
 
 $pFin = 0.0; $pSlow = 0.0; $pTr = 0.0; $pTn = 0.0; $pP1 = 0.0
 $pHist = New-Object double[] 52
+$rtEvals = 0.0
+$rtHist = New-Object double[] 41
 $sDeals = 0.0; $sSumDt = 0.0; $sMaxDt = 0.0; $sDt100 = 0.0; $sTailP1 = 0.0
 $milestones = @(300, 400, 500, 600, 700, 800, 900, 1000)
 $sGe = @{}
@@ -78,6 +80,8 @@ foreach ($entry in $statsMap.Values) {
     $pTn   += Get-KvNum $kv "gpu_sum_turns"
     $pP1   += Get-KvNum $kv "gpu_p1_wins"
     for ($b = 0; $b -lt 52; ++$b) { $pHist[$b] += Get-KvNum $kv ("gpu_hist_$b") }
+    $rtEvals += Get-KvNum $kv "raw_tail_evals"
+    for ($b = 0; $b -lt 41; ++$b) { $rtHist[$b] += Get-KvNum $kv ("raw_tail_" + (500 + 10 * $b)) }
     $sDeals  += Get-KvNum $kv "s8_deals"
     $sSumDt  += Get-KvNum $kv "s8_sum_dt"
     $sMaxDt   = [math]::Max($sMaxDt, (Get-KvNum $kv "s8_max_dt"))
@@ -136,29 +140,39 @@ if ($workers.Count -gt 0) {
     $workers | Sort-Object -Property Eff -Descending | Format-Table -AutoSize Worker, @{L="Hours";E={"{0:F2}" -f $_.Hours}}, @{L="Raw";E={"{0:E2}" -f $_.Raw}}, @{L="Eff";E={"{0:E2}" -f $_.Eff}}, Best, GPU
 }
 
-if ($pFin -gt 0.0) {
-    $meanTr = $pTr / $pFin; $meanTn = $pTn / $pFin
-    $tnPerTr = if ($pTr -gt 0.0) { $pTn / $pTr } else { 0.0 }
-    $p1Pct = ($pP1 / $pFin) * 100.0
-    function Get-OlsLambda($hist, [int]$kMin, [int]$kMax) {
+if ($pFin -gt 0.0 -or $rtEvals -gt 0.0) {
+    function Get-OlsLambda($hist, [int]$nBins, [int]$kMin, [int]$kMax, [double]$baseT) {
         $sx = 0.0; $sy = 0.0; $sxx = 0.0; $sxy = 0.0; $nPts = 0
         for ($k = $kMin; $k -le $kMax; ++$k) {
-            $surv = 0.0; for ($b = $k; $b -lt 52; ++$b) { $surv += $hist[$b] }
+            $surv = 0.0; for ($b = $k; $b -lt $nBins; ++$b) { $surv += $hist[$b] }
             if ($surv -ge 10.0) {
-                $x = 10.0 * $k; $y = [math]::Log($surv)
+                $x = $baseT + 10.0 * $k; $y = [math]::Log($surv)
                 $sx += $x; $sy += $y; $sxx += $x * $x; $sxy += $x * $y; ++$nPts
             }
         }
         if ($nPts -ge 2) {
             $den = ($nPts * $sxx) - ($sx * $sx)
-            if ([math]::Abs($den) -gt 1e-12) { return ("{0:F5}" -f (-((($nPts * $sxy) - ($sx * $sy)) / $den))) }
+            if ([math]::Abs($den) -gt 1e-12) { return ("{0:F6}" -f (-((($nPts * $sxy) - ($sx * $sy)) / $den))) }
         }
         return "N/A"
     }
-    $lamStr = Get-OlsLambda $pHist 20 30
-    $tailLamStr = Get-OlsLambda $pHist 32 50
     Write-Host ("--- FLEET OPEN-SCIENCE STATS ({0} worker stat files, {1:E3} finite games, {2:N0} slow>=2048) ---" -f $statsMap.Count, $pFin, $pSlow)
-    Write-Host ("  Full-Deck GPU : mean_tricks={0:F4} | mean_turns={1:F4} | turns/trick={2:F4} | P1_win={3:F4}% | lambda_gpu={4} | tail_lambda_gpu={5}" -f $meanTr, $meanTn, $tnPerTr, $p1Pct, $lamStr, $tailLamStr)
+    if ($pFin -gt 0.0) {
+        $meanTr = $pTr / $pFin; $meanTn = $pTn / $pFin
+        $tnPerTr = if ($pTr -gt 0.0) { $pTn / $pTr } else { 0.0 }
+        $p1Pct = ($pP1 / $pFin) * 100.0
+        $lamStr = Get-OlsLambda $pHist 52 20 30 0.0
+        $tailLamStr = Get-OlsLambda $pHist 52 32 50 0.0
+        Write-Host ("  Full-Deck GPU : mean_tricks={0:F4} | mean_turns={1:F4} | turns/trick={2:F4} | P1_win={3:F4}% | lambda_gpu={4} | tail_lambda_gpu={5}" -f $meanTr, $meanTn, $tnPerTr, $p1Pct, $lamStr, $tailLamStr)
+    }
+    if ($rtEvals -gt 0.0) {
+        $deepLamStr = Get-OlsLambda $rtHist 41 0 39 500.0
+        $rtGe = @{}
+        foreach ($thr in @(500, 600, 700, 800, 900)) {
+            $s = 0.0; for ($b = [int](($thr - 500) / 10); $b -lt 41; ++$b) { $s += $rtHist[$b] }; $rtGe[$thr] = $s
+        }
+        Write-Host ("  Deep Tail 500+: raw_tail_evals={0:E3} | 500+={1:N0} | 600+={2:N0} | 700+={3:N0} | 800+={4:N0} | 900+={5:N0} | deep_tail_lambda_gpu={6}" -f $rtEvals, $rtGe[500], $rtGe[600], $rtGe[700], $rtGe[800], $rtGe[900], $deepLamStr)
+    }
     if ($sDeals -gt 0.0) {
         $meanDt = $sSumDt / $sDeals; $tailP1Pct = ($sTailP1 / $sDeals) * 100.0
         Write-Host ("  S_8 Tail Spine: s8_deals={0:N0} | mean_dt=+{1:F2} | max_dt=+{2:N0} | dt>=100={3:N0} | tail_P1_win={4:F3}%" -f $sDeals, $meanDt, $sMaxDt, $sDt100, $tailP1Pct)
